@@ -1,0 +1,182 @@
+[
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/patients",
+    "Description": "Получить список пациентов",
+    "Status": "OK",
+    "ResponseTime": 159,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/patients?page=1&pageSize=10",
+    "Description": "Получить пациентов с пагинацией",
+    "Status": "OK",
+    "ResponseTime": 61,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/staff",
+    "Description": "Получить список персонала",
+    "Status": "OK",
+    "ResponseTime": 34,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/staff/active",
+    "Description": "Получить активный персонал",
+    "Status": "OK",
+    "ResponseTime": 76,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/appointments",
+    "Description": "Получить назначения",
+    "Status": "OK",
+    "ResponseTime": 55,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/services",
+    "Description": "Получить список услуг",
+    "Status": "OK",
+    "ResponseTime": 54,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/resources",
+    "Description": "Получить список ресурсов",
+    "Status": "OK",
+    "ResponseTime": 44,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/beds",
+    "Description": "Получить список кроватей",
+    "Status": "OK",
+    "ResponseTime": 46,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/beds/available",
+    "Description": "Получить доступные кровати",
+    "Status": "OK",
+    "ResponseTime": 29,
+    "Method": "GET"
+  },
+  {
+    "Error": "Response status code does not indicate success: 404 (Not Found).",
+    "StatusCode": 0,
+    "Path": "/rehabilitation-courses",
+    "Description": "Получить курсы реабилитации",
+    "Status": "FAILED",
+    "ResponseTime": 0,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/mobile-visits",
+    "Description": "Получить мобильные визиты",
+    "Status": "OK",
+    "ResponseTime": 112,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/social-monitoring/calls",
+    "Description": "Получить записи звонков",
+    "Status": "OK",
+    "ResponseTime": 37,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/social-monitoring/calls?page=1&pageSize=10",
+    "Description": "Получить записи звонков с пагинацией",
+    "Status": "OK",
+    "ResponseTime": 54,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/social-monitoring/blacklist",
+    "Description": "Получить чёрный список",
+    "Status": "OK",
+    "ResponseTime": 44,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/social-monitoring/waiting-list",
+    "Description": "Получить лист ожидания",
+    "Status": "OK",
+    "ResponseTime": 50,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/committees/slots?committeeType=0&floor=1&date=2025-01-15T00:00:00Z",
+    "Description": "Получить доступные слоты комиссии",
+    "Status": "OK",
+    "ResponseTime": 151,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/committees/schedule",
+    "Description": "Получить расписание комиссий",
+    "Status": "OK",
+    "ResponseTime": 126,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/dashboard/stats",
+    "Description": "Получить данные дашборда",
+    "Status": "OK",
+    "ResponseTime": 37,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/reports/social-monitoring",
+    "Description": "Получить статистику соц. мониторинга",
+    "Status": "OK",
+    "ResponseTime": 109,
+    "Method": "GET"
+  },
+  {
+    "Error": "",
+    "StatusCode": 200,
+    "Path": "/analytics/overview",
+    "Description": "Получить обзор аналитики",
+    "Status": "OK",
+    "ResponseTime": 55,
+    "Method": "GET"
+  }
+]

@@ -1,0 +1,5 @@
+# Content Security Policy для блокировки внешних скриптов
+<IfModule mod_headers.c>
+  Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' http://localhost:* ws://localhost:* wss://localhost:*; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
+</IfModule>
+

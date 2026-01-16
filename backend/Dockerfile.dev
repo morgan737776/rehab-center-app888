@@ -1,0 +1,20 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+WORKDIR /app
+
+# Install PostgreSQL client tools for backup/restore
+RUN apt-get update && \
+    apt-get install -y postgresql-client && \
+    rm -rf /var/lib/apt/lists/*
+
+# Expose port
+EXPOSE 80
+
+# Set environment variables to optimize dotnet watch memory usage
+ENV DOTNET_USE_POLLING_FILE_WATCHER=false
+ENV DOTNET_WATCH_SUPPRESS_EMOJIS=true
+ENV DOTNET_WATCH_RESTART_ON_RUDE_EDIT=true
+
+# Run the application (files are mounted via volumes, restore will happen on first run)
+# Using --no-hot-reload to reduce memory usage
+ENTRYPOINT ["dotnet", "watch", "run", "--project", "src/RehabCenter.API/RehabCenter.API.csproj", "--urls", "http://0.0.0.0:80", "--no-hot-reload"]
+

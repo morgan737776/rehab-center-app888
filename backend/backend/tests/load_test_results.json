@@ -1,0 +1,76 @@
+{
+  "TestParameters": {
+    "DurationSeconds": 28.4559215,
+    "ConcurrentUsers": 5,
+    "RequestsPerUser": 10
+  },
+  "Timestamp": "2025-11-03T15:16:22.7387601+03:00",
+  "EndpointStatistics": [
+    {
+      "Endpoint": "GET /appointments",
+      "Total": 50,
+      "Successful": 50,
+      "Failed": 0,
+      "AvgResponseTime": 197.62,
+      "SuccessRate": 100.0
+    },
+    {
+      "Endpoint": "GET /beds/available",
+      "Total": 50,
+      "Successful": 50,
+      "Failed": 0,
+      "AvgResponseTime": 133.26,
+      "SuccessRate": 100.0
+    },
+    {
+      "Endpoint": "GET /committees/schedule",
+      "Total": 50,
+      "Successful": 50,
+      "Failed": 0,
+      "AvgResponseTime": 301.32,
+      "SuccessRate": 100.0
+    },
+    {
+      "Endpoint": "GET /dashboard/stats",
+      "Total": 50,
+      "Successful": 50,
+      "Failed": 0,
+      "AvgResponseTime": 160.52,
+      "SuccessRate": 100.0
+    },
+    {
+      "Endpoint": "GET /patients?page=1&pageSize=20",
+      "Total": 50,
+      "Successful": 50,
+      "Failed": 0,
+      "AvgResponseTime": 241.12,
+      "SuccessRate": 100.0
+    },
+    {
+      "Endpoint": "GET /social-monitoring/calls?page=1&pageSize=20",
+      "Total": 50,
+      "Successful": 50,
+      "Failed": 0,
+      "AvgResponseTime": 149.08,
+      "SuccessRate": 100.0
+    },
+    {
+      "Endpoint": "GET /staff",
+      "Total": 50,
+      "Successful": 50,
+      "Failed": 0,
+      "AvgResponseTime": 141.86,
+      "SuccessRate": 100.0
+    }
+  ],
+  "Summary": {
+    "RequestsPerSecond": 12.3,
+    "Total": 350,
+    "MinResponseTime": 41.0,
+    "MaxResponseTime": 2460.0,
+    "SuccessRate": 100.0,
+    "Failed": 0,
+    "Successful": 350,
+    "AvgResponseTime": 189.25
+  }
+}

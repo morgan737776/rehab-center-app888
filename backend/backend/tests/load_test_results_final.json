@@ -1,0 +1,31 @@
+﻿{
+    "Summary":  {
+                    "Total":  1000,
+                    "SuccessRate":  80,
+                    "P95ResponseTime":  15,
+                    "AvgResponseTime":  0,
+                    "MinResponseTime":  0,
+                    "RequestsPerSecond":  44.71,
+                    "Successful":  800,
+                    "MaxResponseTime":  0,
+                    "Failed":  200
+                },
+    "Timestamp":  {
+                      "value":  "\/Date(1763101132350)\/",
+                      "DisplayHint":  2,
+                      "DateTime":  "14 ноября 2025 г. 9:18:52"
+                  },
+    "TestParameters":  {
+                           "ConcurrentUsers":  10,
+                           "DurationSeconds":  22.368506,
+                           "RequestsPerUser":  20
+                       },
+    "EndpointStatistics":  {
+                               "Endpoint":  "",
+                               "Total":  1000,
+                               "Successful":  800,
+                               "Failed":  200,
+                               "SuccessRate":  80,
+                               "AvgResponseTime":  0
+                           }
+}

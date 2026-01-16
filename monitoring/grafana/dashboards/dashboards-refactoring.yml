@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: 'Refactoring Metrics'
+    orgId: 1
+    folder: 'RehabCenter v4.0'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/refactoring-metrics.json
+

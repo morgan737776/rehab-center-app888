@@ -1,0 +1,298 @@
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:16-alpine
+    container_name: rehabcenter-db
+    environment:
+      POSTGRES_DB: rehabcenter
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+      LC_ALL: C.UTF-8
+      LANG: C.UTF-8
+    ports:
+      - "0.0.0.0:5432:5432" # Доступ из локальной сети
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d
+      # NOTE (modular-monolith refactor): disabled old materialized view init script (references legacy table names)
+      # - ./backend/backend/src/RehabCenter.Infrastructure/Migrations/Scripts/ApplyMaterializedViews.sql:/docker-entrypoint-initdb.d/99-apply-materialized-views.sql
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d rehabcenter" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+
+  # Backend API
+  api:
+    build:
+      context: ./backend/backend
+      dockerfile: Dockerfile.dev
+    container_name: rehabcenter-api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:80
+      # DB init strategy: let EF create full schema from model (no migrations), useful for clean dev bootstrap
+      DB_INIT_STRATEGY: ensure_created
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-rehabcenter};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      ConnectionStrings__Redis: redis:6379
+      ConnectionStrings__RabbitMQ: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
+      CAP__Enabled: "true"
+      JWT__Secret: ${JWT_SECRET:-SuperSecretKeyForRehabCenterApplication2025!_MustBeLongerThan32Chars}
+      JWT__Issuer: RehabCenterAPI
+      JWT__Audience: RehabCenterClient
+      JWT__ExpirationMinutes: 60
+      JWT__RefreshTokenExpirationDays: 7
+      AllowedOrigins__0: http://localhost:3000
+      AllowedOrigins__1: http://localhost:5173
+      AllowedOrigins__2: http://localhost:5174
+      # Поддержка локальной сети (будут разрешены автоматически в Development режиме через SetIsOriginAllowed)
+      # Для доступа по локальной сети используйте IP адрес компьютера вместо localhost
+      # Persist NuGet cache to speed up dotnet restore/watch
+      NUGET_PACKAGES: /root/.nuget/packages
+      # Optimize dotnet watch memory usage
+      # IMPORTANT (Windows bind-mount): polling watcher is required so dotnet watch reliably detects file changes
+      DOTNET_USE_POLLING_FILE_WATCHER: "true"
+      DOTNET_WATCH_SUPPRESS_EMOJIS: "true"
+      # ✅ Runtime оптимизации для быстрого запуска
+      DOTNET_RUNNING_IN_CONTAINER: "true"
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "false"
+      DOTNET_EnableDiagnostics: "0" # Отключаем диагностику для ускорения
+      ASPNETCORE_preventHostingStartup: "true"
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 1G
+    ports:
+      - "0.0.0.0:5000:80" # Доступ из локальной сети
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - ./backend/backend:/app
+      - ./backups:/app/backups
+      - ./uploads:/app/uploads
+      - /app/src/RehabCenter.API/bin
+      - /app/src/RehabCenter.API/obj
+      - /app/src/RehabCenter.Application/bin
+      - /app/src/RehabCenter.Application/obj
+      - /app/src/RehabCenter.Infrastructure/bin
+      - /app/src/RehabCenter.Infrastructure/obj
+      - /app/src/RehabCenter.Core/bin
+      - /app/src/RehabCenter.Core/obj
+      - nuget_cache:/root/.nuget/packages
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:80/health || exit 1" ]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend/frontend
+      dockerfile: Dockerfile.dev
+    container_name: rehabcenter-frontend
+    environment:
+      VITE_API_URL: /api
+      VITE_API_PROXY_TARGET: http://api:80
+      NODE_ENV: development
+      VITE_HMR_HOST: "" # Автоматическое определение IP для HMR
+      HMR_PORT: 5174
+      # Оптимизация npm для ускорения
+      npm_config_cache: /root/.npm
+      npm_config_prefer_offline: true
+      npm_config_audit: false
+      npm_config_fund: false
+    ports:
+      - "0.0.0.0:5174:5174" # Доступ из локальной сети
+    depends_on:
+      api:
+        condition: service_started
+    volumes:
+      - ./frontend/frontend:/app
+      - /app/node_modules
+      # Кеш npm для ускорения пересборки
+      - npm_cache:/root/.npm
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:5174/ || exit 1" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s  # Увеличено время на старт для Vite dev server
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+    command: npm run dev -- --host 0.0.0.0
+
+  # Prometheus - сбор метрик
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: rehabcenter-prometheus
+    ports:
+      - "0.0.0.0:9090:9090" # Доступ из локальной сети
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./monitoring/prometheus:/etc/prometheus/alerts
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+
+  # Grafana - визуализация метрик
+  grafana:
+    image: grafana/grafana:latest
+    container_name: rehabcenter-grafana
+    ports:
+      - "0.0.0.0:3000:3000" # Доступ из локальной сети
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_ADMIN_USER}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_PROTOCOL=http
+      - GF_INSTALL_PLUGINS=
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+      # ✅ PRODUCTION READY: Монтируем новый dashboard для метрик рефакторинга
+      - ./monitoring/grafana/dashboards/refactoring-metrics.json:/etc/grafana/provisioning/dashboards/refactoring-metrics.json
+      - ./monitoring/grafana/dashboards/dashboards-refactoring.yml:/etc/grafana/provisioning/dashboards/dashboards-refactoring.yml
+    depends_on:
+      - prometheus
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+
+  # Alertmanager - управление алертами
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: rehabcenter-alertmanager
+    ports:
+      - "0.0.0.0:9093:9093" # Доступ из локальной сети
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml
+      - alertmanager_data:/alertmanager
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+
+  # Redis - кэширование
+  redis:
+    image: redis:7-alpine
+    container_name: rehabcenter-redis
+    ports:
+      - "0.0.0.0:6379:6379" # Доступ из локальной сети
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+
+  # RabbitMQ - Message Broker для CAP
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: rehabcenter-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+      RABBITMQ_DEFAULT_VHOST: /
+    ports:
+      - "0.0.0.0:5672:5672" # AMQP port - доступ из локальной сети
+      - "0.0.0.0:15672:15672" # Management UI - доступ из локальной сети
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+
+  # n8n - автоматизация workflow
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: rehabcenter-n8n
+    ports:
+      - "0.0.0.0:5678:5678" # Доступ из локальной сети
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_BASIC_AUTH_USER}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_BASIC_AUTH_PASSWORD}
+      - N8N_HOST=0.0.0.0
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - N8N_EDITOR_BASE_URL=http://localhost:5678/
+      - GENERIC_TIMEZONE=Europe/Moscow
+      - N8N_METRICS=true
+      - N8N_LOG_LEVEL=info
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=db
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=n8n
+      - DB_POSTGRESDB_USER=${POSTGRES_USER}
+      - DB_POSTGRESDB_PASSWORD=${N8N_DB_PASSWORD}
+      - N8N_RUNNERS_ENABLED=true
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - N8N_GIT_NODE_DISABLE_BARE_REPOS=true
+      - N8N_DISABLE_PRODUCTION_MAIN_PROCESS=true
+      - N8N_API_TOKEN=ЗАМЕНИТЕ_НА_ВАШ_JWT_ТОКЕН
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./automation/n8n/workflows:/data/workflows
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - rehabcenter-network
+    restart: unless-stopped
+
+networks:
+  rehabcenter-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  prometheus_data:
+  grafana_data:
+  alertmanager_data:
+  npm_cache:
+  nuget_cache:
+  redis_data:
+  rabbitmq_data:
+  n8n_data:
+
+
+

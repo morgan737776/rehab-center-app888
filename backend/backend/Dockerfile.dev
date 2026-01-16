@@ -1,0 +1,30 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+WORKDIR /app
+
+# Install PostgreSQL client tools for backup/restore
+RUN apt-get update && \
+    apt-get install -y postgresql-client && \
+    rm -rf /var/lib/apt/lists/*
+
+# Expose port
+EXPOSE 80
+
+# Run the application
+# NOTE: using dotnet run (not dotnet watch) for stability and faster container readiness during bootstrap/refactor.
+ENTRYPOINT ["dotnet", "run", "--project", "src/RehabCenter.API/RehabCenter.API.csproj", "--urls", "http://0.0.0.0:80"]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,276 @@
+{
+  "dashboard": {
+    "title": "RehabCenter v4.0 - Refactoring Metrics",
+    "tags": ["rehabcenter", "refactoring", "production"],
+    "timezone": "browser",
+    "schemaVersion": 38,
+    "version": 1,
+    "refresh": "30s",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Audit Queue Size",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+        "targets": [
+          {
+            "expr": "audit_queue_size",
+            "legendFormat": "Queue Size",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {
+            "label": "Logs",
+            "format": "short"
+          },
+          {
+            "format": "short"
+          }
+        ],
+        "xaxis": {
+          "mode": "time",
+          "show": true
+        }
+      },
+      {
+        "id": 2,
+        "title": "Audit Logs Processed (Total)",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+        "targets": [
+          {
+            "expr": "rate(audit_logs_processed_total[5m])",
+            "legendFormat": "Processed/sec",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {
+            "label": "Logs/sec",
+            "format": "short"
+          },
+          {
+            "format": "short"
+          }
+        ]
+      },
+      {
+        "id": 3,
+        "title": "Audit Batch Processing Duration",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, rate(audit_batch_processing_duration_seconds_bucket[5m]))",
+            "legendFormat": "95th percentile",
+            "refId": "A"
+          },
+          {
+            "expr": "histogram_quantile(0.50, rate(audit_batch_processing_duration_seconds_bucket[5m]))",
+            "legendFormat": "50th percentile",
+            "refId": "B"
+          }
+        ],
+        "yaxes": [
+          {
+            "label": "Seconds",
+            "format": "s"
+          },
+          {
+            "format": "short"
+          }
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Audit Logs Errors",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+        "targets": [
+          {
+            "expr": "rate(audit_logs_errors_total[5m])",
+            "legendFormat": "Errors/sec",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {
+            "label": "Errors/sec",
+            "format": "short"
+          },
+          {
+            "format": "short"
+          }
+        ],
+        "alert": {
+          "conditions": [
+            {
+              "evaluator": {
+                "params": [0.1],
+                "type": "gt"
+              },
+              "operator": {
+                "type": "and"
+              },
+              "query": {
+                "params": ["A", "5m", "now"]
+              },
+              "reducer": {
+                "params": [],
+                "type": "last"
+              },
+              "type": "query"
+            }
+          ],
+          "execution": {
+            "alertRuleTags": {},
+            "actions": [],
+            "for": "5m",
+            "noDataState": "no_data",
+            "noDataExecutionMode": "ok"
+          },
+          "frequency": "10s",
+          "name": "High Audit Log Errors"
+        }
+      },
+      {
+        "id": 5,
+        "title": "Materialized View Refresh Duration",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.95, rate(mat_view_refresh_duration_seconds_bucket[5m]))",
+            "legendFormat": "{{view_name}} - 95th percentile",
+            "refId": "A"
+          },
+          {
+            "expr": "histogram_quantile(0.50, rate(mat_view_refresh_duration_seconds_bucket[5m]))",
+            "legendFormat": "{{view_name}} - 50th percentile",
+            "refId": "B"
+          }
+        ],
+        "yaxes": [
+          {
+            "label": "Seconds",
+            "format": "s"
+          },
+          {
+            "format": "short"
+          }
+        ]
+      },
+      {
+        "id": 6,
+        "title": "Materialized View Refresh Success/Errors",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+        "targets": [
+          {
+            "expr": "rate(mat_view_refresh_success_total[5m])",
+            "legendFormat": "{{view_name}} - Success",
+            "refId": "A"
+          },
+          {
+            "expr": "rate(mat_view_refresh_errors_total[5m])",
+            "legendFormat": "{{view_name}} - Errors",
+            "refId": "B"
+          }
+        ],
+        "yaxes": [
+          {
+            "label": "Refreshes/sec",
+            "format": "short"
+          },
+          {
+            "format": "short"
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "title": "Circuit Breaker Status (EGISZ)",
+        "type": "stat",
+        "gridPos": { "h": 4, "w": 6, "x": 0, "y": 24 },
+        "targets": [
+          {
+            "expr": "polly_circuit_breaker_state{policy_key=\"EGISZ\"}",
+            "legendFormat": "State",
+            "refId": "A"
+          }
+        ],
+        "options": {
+          "colorMode": "value",
+          "graphMode": "area",
+          "justifyMode": "auto",
+          "orientation": "auto",
+          "reduceOptions": {
+            "values": false,
+            "calcs": ["lastNotNull"],
+            "fields": ""
+          },
+          "textMode": "auto"
+        },
+        "fieldConfig": {
+          "defaults": {
+            "mappings": [
+              {
+                "options": {
+                  "0": {
+                    "text": "Closed",
+                    "color": "green"
+                  },
+                  "1": {
+                    "text": "Open",
+                    "color": "red"
+                  },
+                  "2": {
+                    "text": "HalfOpen",
+                    "color": "yellow"
+                  }
+                },
+                "type": "value"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": 8,
+        "title": "Circuit Breaker Transitions",
+        "type": "graph",
+        "gridPos": { "h": 8, "w": 18, "x": 6, "y": 24 },
+        "targets": [
+          {
+            "expr": "rate(polly_circuit_breaker_transitions_total{policy_key=\"EGISZ\"}[5m])",
+            "legendFormat": "{{transition}}",
+            "refId": "A"
+          }
+        ],
+        "yaxes": [
+          {
+            "label": "Transitions/sec",
+            "format": "short"
+          },
+          {
+            "format": "short"
+          }
+        ]
+      }
+    ],
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "timepicker": {},
+    "templating": {
+      "list": []
+    },
+    "annotations": {
+      "list": []
+    },
+    "links": []
+  }
+}
+

@@ -1,0 +1,43 @@
+{
+  "name": "RehabCenter v4.0",
+  "short_name": "RehabCenter",
+  "description": "Система управления реабилитационным центром",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1976d2",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["medical", "health"],
+  "screenshots": [],
+  "shortcuts": [
+    {
+      "name": "Клиника",
+      "short_name": "Клиника",
+      "description": "Открыть модуль Клиника",
+      "url": "/clinical",
+      "icons": [{ "src": "/icon-192x192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Мой кабинет",
+      "short_name": "Кабинет",
+      "description": "Открыть мой кабинет",
+      "url": "/workplace",
+      "icons": [{ "src": "/icon-192x192.png", "sizes": "192x192" }]
+    }
+  ]
+}
+

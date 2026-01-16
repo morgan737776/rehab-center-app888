@@ -1,0 +1,3 @@
+﻿=== Load Test ===
+Getting auth token...
+Error getting token: Базовое соединение закрыто: Соединение было неожиданно закрыто.

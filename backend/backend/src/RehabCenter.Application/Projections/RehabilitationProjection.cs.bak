@@ -1,0 +1,68 @@
+using Marten;
+using Marten.Events.Projections;
+using RehabCenter.Core.Entities;
+using RehabCenter.Core.Events.Rehabilitation;
+
+namespace RehabCenter.Application.Projections;
+
+/// <summary>
+/// Проекция для синхронизации событий с существующей таблицей rehab.rehabilitation_courses
+/// Использует SingleStreamProjection для преобразования потока событий в модель чтения
+/// </summary>
+public class RehabilitationProjection : SingleStreamProjection<RehabilitationCourse>
+{
+    public RehabilitationProjection()
+    {
+        // Настройка идентичности потока (используем CourseId из событий)
+        Identity<CourseStarted>(e => e.CourseId);
+        
+        // Методы Apply для каждого типа события
+        ProjectEvent<CourseStarted>((course, evt) =>
+        {
+            course.Id = evt.CourseId;
+            course.PatientId = evt.PatientId;
+            course.RehabProgramId = evt.RehabProgramId;
+            course.StartDate = evt.StartDate;
+            course.Goals = evt.Goal;
+            course.Status = Core.Enums.CourseStatus.Planned;
+            course.CreatedAt = evt.Timestamp;
+            course.UpdatedAt = evt.Timestamp;
+        });
+        
+        ProjectEvent<GoalAdded>((course, evt) =>
+        {
+            // Обновляем цели
+            if (!string.IsNullOrEmpty(course.Goals))
+                course.Goals += $"; {evt.Description}";
+            else
+                course.Goals = evt.Description;
+            course.UpdatedAt = evt.Timestamp;
+        });
+        
+        ProjectEvent<WorkloadChanged>((course, evt) =>
+        {
+            // Обновляем план лечения
+            course.TreatmentPlan = $"Нагрузка: {evt.NewLevel}. Причина: {evt.Reason}";
+            course.UpdatedAt = evt.Timestamp;
+        });
+        
+        ProjectEvent<ProgressRecorded>((course, evt) =>
+        {
+            // Прогресс записывается в метрики (не изменяет состояние курса напрямую)
+            // Но можно обновить статус, если курс был в статусе Planned
+            if (course.Status == Core.Enums.CourseStatus.Planned)
+                course.Status = Core.Enums.CourseStatus.Active;
+            course.UpdatedAt = evt.Timestamp;
+        });
+        
+        ProjectEvent<CourseCompleted>((course, evt) =>
+        {
+            course.EndDate = evt.EndDate;
+            course.Status = Core.Enums.CourseStatus.Completed;
+            course.OutcomeNotes = evt.OutcomeNotes;
+            course.Recommendations = evt.Recommendations;
+            course.UpdatedAt = evt.Timestamp;
+        });
+    }
+}
+

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style>
+        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+        .header { background-color: #dc3545; color: white; padding: 20px; text-align: center; }
+        .content { background-color: #f8f9fa; padding: 20px; margin-top: 20px; }
+        .alert { background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0; }
+        .footer { text-align: center; margin-top: 20px; color: #666; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h2>⚠️ ЭКСТРЕННЫЙ ДОСТУП К ЗАЩИЩЕННОМУ РЕСУРСУ</h2>
+        </div>
+        
+        <div class="content">
+            <div class="alert">
+                <strong>⚠️ ТРЕБУЕТСЯ ПРОВЕРКА!</strong>
+            </div>
+            
+            <p><strong>Сотрудник:</strong> {{StaffName}}</p>
+            <p><strong>Должность:</strong> {{Position}}</p>
+            <p><strong>Ресурс:</strong> {{ResourceType}} (ID: {{ResourceId}})</p>
+            <p><strong>Причина доступа:</strong> {{Reason}}</p>
+            <p><strong>Время доступа:</strong> {{AccessTime}}</p>
+            <p><strong>IP адрес:</strong> {{IpAddress}}</p>
+            <p><strong>User Agent:</strong> {{UserAgent}}</p>
+            
+            <p><strong>Токен доступа:</strong> {{AccessToken}}</p>
+            <p><strong>Действителен до:</strong> {{ExpiresAt}}</p>
+            
+            <hr>
+            
+            <p>Это автоматическое уведомление о Break-Glass доступе. Пожалуйста, проверьте обоснованность доступа.</p>
+            
+            <p><strong>Действия:</strong></p>
+            <ul>
+                <li>Проверить обоснованность запроса</li>
+                <li>При необходимости отозвать доступ</li>
+                <li>Провести аудит при подозрительной активности</li>
+            </ul>
+        </div>
+        
+        <div class="footer">
+            <p>Система RehabCenter v3.0</p>
+            <p>Это автоматическое уведомление. Пожалуйста, не отвечайте на это письмо.</p>
+        </div>
+    </div>
+</body>
+</html>
+
+
+
+
+
+
+

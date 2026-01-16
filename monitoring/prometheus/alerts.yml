@@ -1,0 +1,114 @@
+groups:
+  - name: rehabcenter_critical
+    interval: 30s
+    rules:
+      # Критические алерты для базы данных
+      - alert: PostgreSQLDown
+        expr: up{job="rehabcenter-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: database
+        annotations:
+          summary: "PostgreSQL база данных недоступна"
+          description: "API не может подключиться к PostgreSQL более 2 минут"
+
+      # Алерты для RabbitMQ
+      - alert: RabbitMQDown
+        expr: up{job="rabbitmq"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: rabbitmq
+        annotations:
+          summary: "RabbitMQ недоступен"
+          description: "RabbitMQ сервер недоступен более 2 минут. CAP события не обрабатываются."
+
+      - alert: RabbitMQHighMemoryUsage
+        expr: rabbitmq_process_resident_memory_bytes / 1024 / 1024 / 1024 > 2
+        for: 5m
+        labels:
+          severity: warning
+          service: rabbitmq
+        annotations:
+          summary: "RabbitMQ использует много памяти"
+          description: "RabbitMQ использует более 2GB памяти"
+
+      - alert: RabbitMQQueueMessagesHigh
+        expr: rabbitmq_queue_messages{queue=~".*"} > 10000
+        for: 5m
+        labels:
+          severity: warning
+          service: rabbitmq
+        annotations:
+          summary: "В очереди RabbitMQ накопилось много сообщений"
+          description: "Очередь {{ $labels.queue }} содержит более 10000 сообщений"
+
+      # Алерты для API
+      - alert: APIHighErrorRate
+        expr: rate(http_requests_received_total{code=~"5.."}[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "Высокий процент ошибок в API"
+          description: "Более 10% запросов возвращают 5xx ошибки за последние 5 минут"
+
+      - alert: APIHighResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "Высокое время ответа API"
+          description: "95 перцентиль времени ответа превышает 2 секунды"
+
+      # Алерты для CAP
+      - alert: CAPFailedMessages
+        expr: increase(cap_failed_messages_total[10m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: cap
+        annotations:
+          summary: "Много неудачных сообщений CAP"
+          description: "Более 10 сообщений CAP не обработаны за последние 10 минут"
+
+      # Алерты для Redis
+      - alert: RedisDown
+        expr: up{job="redis"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          service: redis
+        annotations:
+          summary: "Redis недоступен"
+          description: "Redis сервер недоступен. Кэширование отключено."
+
+  - name: rehabcenter_warnings
+    interval: 60s
+    rules:
+      # Предупреждения для производительности
+      - alert: HighDatabaseConnections
+        expr: pg_stat_database_numbackends{datname="rehabcenter"} > 50
+        for: 5m
+        labels:
+          severity: warning
+          service: database
+        annotations:
+          summary: "Много активных подключений к БД"
+          description: "Более 50 активных подключений к базе данных"
+
+      - alert: DatabaseSizeGrowing
+        expr: increase(pg_database_size_bytes{datname="rehabcenter"}[24h]) > 1073741824
+        for: 1h
+        labels:
+          severity: warning
+          service: database
+        annotations:
+          summary: "База данных быстро растет"
+          description: "Размер базы данных увеличился более чем на 1GB за последние 24 часа"
+
+

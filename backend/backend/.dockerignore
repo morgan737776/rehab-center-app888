@@ -1,0 +1,86 @@
+# .dockerignore для оптимизации сборки Docker образа
+# Исключаем ненужные файлы для уменьшения размера контекста сборки
+
+# Docker файлы
+**/.dockerignore
+**/Dockerfile*
+**/docker-compose*.yml
+
+# Environment
+**/.env
+**/.env.local
+**/.env.*.local
+
+# Git
+**/.git
+**/.gitignore
+**/.gitattributes
+
+# IDE
+**/.vs
+**/.vscode
+**/.idea
+**/*.suo
+**/*.user
+**/*.userosscache
+**/*.sln.docstates
+
+# Build outputs
+**/bin
+**/obj
+**/out
+**/[Bb]uild
+**/[Bb]uilds
+**/*.cache
+
+# Node modules (если есть)
+**/node_modules
+**/npm-debug.log
+**/yarn-error.log
+
+# Logs
+**/*.log
+**/*.log.*
+
+# Test results
+**/[Tt]est[Rr]esult*
+**/TestResults
+**/tests
+
+# Visual Studio cache
+**/.vs/
+**/.vscode/
+
+# Visual Studio Code
+**/.vscode/
+
+# JetBrains Rider
+**/.idea/
+**/*.iml
+
+# NuGet packages
+**/*.nupkg
+**/*.snupkg
+**/packages/
+
+# Uploads and temporary files
+**/uploads/
+**/backups/
+**/*.tmp
+**/*.temp
+
+# Documentation (кроме необходимого)
+**/*.md
+!**/README.md
+
+# Scripts (кроме необходимых)
+**/scripts
+!**/scripts/*.sql
+
+# Migrations (скопируем только нужные)
+**/Migrations/
+!**/Migrations/*.cs
+
+# Test data
+**/*Test*.sql
+**/*test*.sql

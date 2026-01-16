@@ -1,0 +1,98 @@
+[
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 20,
+    "Status": "OK",
+    "Route": "/",
+    "URL": "http://localhost:5173/"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 32,
+    "Status": "OK",
+    "Route": "/dashboard",
+    "URL": "http://localhost:5173/dashboard"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 155,
+    "Status": "OK",
+    "Route": "/patients",
+    "URL": "http://localhost:5173/patients"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 46,
+    "Status": "OK",
+    "Route": "/staff",
+    "URL": "http://localhost:5173/staff"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 19,
+    "Status": "OK",
+    "Route": "/appointments",
+    "URL": "http://localhost:5173/appointments"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 19,
+    "Status": "OK",
+    "Route": "/schedule",
+    "URL": "http://localhost:5173/schedule"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 98,
+    "Status": "OK",
+    "Route": "/rehabilitation-courses",
+    "URL": "http://localhost:5173/rehabilitation-courses"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 23,
+    "Status": "OK",
+    "Route": "/mobile-brigades",
+    "URL": "http://localhost:5173/mobile-brigades"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 29,
+    "Status": "OK",
+    "Route": "/social-monitoring",
+    "URL": "http://localhost:5173/social-monitoring"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 33,
+    "Status": "OK",
+    "Route": "/reports",
+    "URL": "http://localhost:5173/reports"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 422,
+    "Status": "OK",
+    "Route": "/analytics",
+    "URL": "http://localhost:5173/analytics"
+  },
+  {
+    "StatusCode": 200,
+    "Error": "",
+    "ResponseTime": 1134,
+    "Status": "OK",
+    "Route": "/settings",
+    "URL": "http://localhost:5173/settings"
+  }
+]

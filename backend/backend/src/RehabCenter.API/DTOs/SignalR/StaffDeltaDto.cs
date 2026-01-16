@@ -1,0 +1,18 @@
+namespace RehabCenter.API.DTOs.SignalR;
+
+/// <summary>
+/// DTO для delta-обновления сотрудника через SignalR
+/// Передает только измененные поля вместо полного объекта
+/// </summary>
+public class StaffDeltaDto
+{
+    public Guid StaffId { get; set; }
+    
+    /// <summary>
+    /// Измененные поля (только те, что действительно изменились)
+    /// </summary>
+    public Dictionary<string, object> Changes { get; set; } = new();
+    
+    public DateTime Timestamp { get; set; }
+}
+

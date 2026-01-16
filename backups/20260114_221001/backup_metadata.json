@@ -1,0 +1,9 @@
+﻿{
+    "created_at":  "2026-01-14T22:10:10Z",
+    "backup_date":  "20260114_221001",
+    "database_name":  "rehabcenter",
+    "files":  [
+                  "database.sql.zip",
+                  "redis.rdb"
+              ]
+}

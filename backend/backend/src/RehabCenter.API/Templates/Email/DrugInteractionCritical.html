@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style>
+        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+        .header { background-color: #dc3545; color: white; padding: 20px; text-align: center; }
+        .content { background-color: #f8f9fa; padding: 20px; margin-top: 20px; }
+        .critical { background-color: #f8d7da; border-left: 4px solid #dc3545; padding: 15px; margin: 20px 0; }
+        .interaction { background-color: white; border: 1px solid #dee2e6; padding: 15px; margin: 10px 0; }
+        .footer { text-align: center; margin-top: 20px; color: #666; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h2>⚠️ КРИТИЧЕСКОЕ ВЗАИМОДЕЙСТВИЕ ЛЕКАРСТВ</h2>
+        </div>
+        
+        <div class="content">
+            <div class="critical">
+                <strong>⚠️ КРИТИЧЕСКОЕ ПРЕДУПРЕЖДЕНИЕ!</strong>
+                <p>Обнаружено критическое лекарственное взаимодействие при попытке назначения препарата.</p>
+            </div>
+            
+            <p><strong>Пациент:</strong> {{PatientName}}</p>
+            <p><strong>Препарат:</strong> {{DrugName}}</p>
+            <p><strong>Номер инцидента:</strong> {{IncidentNumber}}</p>
+            <p><strong>Дата обнаружения:</strong> {{DetectedAt}}</p>
+            
+            <h3>Критические взаимодействия:</h3>
+            {{#Interactions}}
+            <div class="interaction">
+                <p><strong>{{Drug1Name}} + {{Drug2Name}}</strong></p>
+                <p><strong>Описание:</strong> {{Description}}</p>
+                <p><strong>Рекомендации:</strong> {{Recommendations}}</p>
+            </div>
+            {{/Interactions}}
+            
+            <hr>
+            
+            <h3>Рекомендации:</h3>
+            <p>Требуется немедленный пересмотр назначения. Пожалуйста:</p>
+            <ul>
+                <li>Пересмотреть назначение препарата</li>
+                <li>Выбрать альтернативный препарат без взаимодействий</li>
+                <li>При необходимости проконсультироваться с клиническим фармакологом</li>
+                <li>Обновить статус инцидента после принятия решения</li>
+            </ul>
+        </div>
+        
+        <div class="footer">
+            <p>Система RehabCenter v3.0</p>
+            <p>Это автоматическое уведомление. Пожалуйста, не отвечайте на это письмо.</p>
+        </div>
+    </div>
+</body>
+</html>
+
+
+
+
+
+
+

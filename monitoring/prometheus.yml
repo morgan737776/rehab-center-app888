@@ -1,0 +1,104 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'rehabcenter'
+    environment: 'development'
+
+# Alertmanager configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+# Load rules once and periodically evaluate them
+rule_files:
+  - '/etc/prometheus/alerts/*.yml'
+
+# Scrape configurations
+scrape_configs:
+  # Prometheus itself
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+        labels:
+          service: 'prometheus'
+
+  # RehabCenter API (Backend)
+  - job_name: 'rehabcenter-api'
+    metrics_path: '/metrics'
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['api:80']
+        labels:
+          service: 'rehabcenter-api'
+          environment: 'development'
+          component: 'backend'
+      # Local API (if running outside Docker)
+      - targets: ['host.docker.internal:5000']
+        labels:
+          service: 'rehabcenter-api'
+          environment: 'development'
+          component: 'backend'
+          instance: 'local'
+
+  # Health checks monitoring
+  - job_name: 'rehabcenter-health'
+    metrics_path: '/health'
+    scrape_interval: 30s
+    static_configs:
+      - targets: ['api:80']
+        labels:
+          service: 'rehabcenter-api'
+          check_type: 'health'
+
+  # RabbitMQ
+  - job_name: 'rabbitmq'
+    metrics_path: '/api/metrics'
+    static_configs:
+      - targets: ['rabbitmq:15672']
+        labels:
+          service: 'rabbitmq'
+          environment: 'development'
+          component: 'message-broker'
+    basic_auth:
+      username: 'admin'
+      password: 'admin'
+
+  # Redis Exporter (requires redis_exporter sidecar)
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis:6379']
+        labels:
+          service: 'redis'
+          environment: 'development'
+          component: 'cache'
+
+  # PostgreSQL Exporter (requires postgres_exporter sidecar)
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+        labels:
+          service: 'postgresql'
+          environment: 'development'
+          component: 'database'
+
+  # Node Exporter (for host metrics, optional)
+  # - job_name: 'node'
+  #   static_configs:
+  #     - targets: ['node-exporter:9100']
+  #       labels:
+  #         service: 'node-exporter'
+  #         environment: 'development'
+
+  # Grafana
+  - job_name: 'grafana'
+    static_configs:
+      - targets: ['grafana:3000']
+        labels:
+          service: 'grafana'
+          environment: 'development'
+          component: 'monitoring'
+
+

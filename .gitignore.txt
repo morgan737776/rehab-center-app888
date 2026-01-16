@@ -1,0 +1,28 @@
+# Auto-Claude & Node.js
+node_modules/
+.env
+.env.local
+.DS_Store
+*.log
+dist/
+build/
+.cache/
+temp/
+tmp/
+
+# Крупные файлы и папки, которые точно не нужны в репозитории
+*.exe
+*.zip
+*.rar
+*.7z
+*.dll
+*.pdb
+*.cache
+__pycache__/
+*.pyc
+
+# Если есть очень большие папки (больше 100 МБ всего нельзя)
+# Например, если есть папка с моделями или базой:
+# models/
+# database/
+# large_data/

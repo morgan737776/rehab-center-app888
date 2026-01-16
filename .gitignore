@@ -1,0 +1,13 @@
+node_modules/
+.next/
+dist/
+build/
+bin/
+obj/
+.env
+.env.local
+*.log
+*.dll
+*.exe
+*.pdb
+uploads/

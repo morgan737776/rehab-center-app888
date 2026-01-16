@@ -1,0 +1,122 @@
+# monitoring/alerts.yml
+# Prometheus alerts для RehabCenter
+
+groups:
+  - name: rehabcenter_critical
+    interval: 30s
+    rules:
+      # Критические алерты
+      - alert: HighErrorRate
+        expr: rate(http_requests_total{status=~"5.."}[5m]) > 0.02
+        for: 2m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "Высокий процент ошибок: {{ $value | humanizePercentage }}"
+          description: "Процент ошибок 5xx превышает 2% в течение 2 минут"
+          
+      - alert: DatabaseConnectionPoolExhaustion
+        expr: (pg_stat_database_numbackends / pg_settings_max_connections) > 0.8
+        for: 2m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "Исчерпание пула соединений с БД: {{ $value | humanizePercentage }}"
+          description: "Использование соединений с БД превышает 80%"
+
+      - alert: DatabaseDown
+        expr: up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "База данных недоступна"
+          description: "PostgreSQL недоступна более 1 минуты"
+
+      - alert: RedisDown
+        expr: up{job="redis"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "Redis недоступен"
+          description: "Redis недоступен более 1 минуты"
+
+      - alert: APIDown
+        expr: up{job="api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: backend
+        annotations:
+          summary: "API недоступен"
+          description: "RehabCenter API недоступен более 1 минуты"
+
+    # Предупреждения
+  - name: rehabcenter_warnings
+    interval: 30s
+    rules:
+      - alert: SlowP95Response
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Медленное время ответа P95: {{ $value }}s"
+          description: "P95 время ответа превышает 10 секунд в течение 5 минут"
+
+      - alert: HighMemoryUsage
+        expr: (container_memory_usage_bytes{name="rehabcenter-api"} / container_spec_memory_limit_bytes{name="rehabcenter-api"}) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Высокое использование памяти: {{ $value | humanizePercentage }}"
+          description: "Использование памяти API превышает 80%"
+
+      - alert: HighCPUUsage
+        expr: rate(container_cpu_usage_seconds_total{name="rehabcenter-api"}[5m]) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Высокая загрузка CPU: {{ $value | humanizePercentage }}"
+          description: "Загрузка CPU API превышает 80%"
+
+      - alert: LowCacheHitRate
+        expr: (redis_keyspace_hits_total / (redis_keyspace_hits_total + redis_keyspace_misses_total)) < 0.8
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Низкий cache hit rate: {{ $value | humanizePercentage }}"
+          description: "Cache hit rate Redis ниже 80%"
+
+      - alert: DatabaseSlowQueries
+        expr: rate(pg_stat_statements_mean_exec_time[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Медленные запросы к БД: {{ $value }}s"
+          description: "Среднее время выполнения запросов превышает 5 секунд"
+
+      - alert: HighConnectionCount
+        expr: pg_stat_database_numbackends > 50
+        for: 5m
+        labels:
+          severity: warning
+          team: backend
+        annotations:
+          summary: "Высокое количество соединений: {{ $value }}"
+          description: "Количество активных соединений с БД превышает 50"
+

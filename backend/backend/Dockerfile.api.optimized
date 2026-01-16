@@ -1,0 +1,50 @@
+# Dockerfile.api.optimized
+# Оптимизированный Dockerfile для быстрого запуска API
+
+# Стадия 1: Восстановление пакетов (кэшируется)
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS restore
+WORKDIR /src
+
+# Копируем только файлы проектов для восстановления (кэширование слоев)
+COPY ["src/RehabCenter.API/RehabCenter.API.csproj", "src/RehabCenter.API/"]
+COPY ["src/RehabCenter.Application/RehabCenter.Application.csproj", "src/RehabCenter.Application/"]
+COPY ["src/RehabCenter.Core/RehabCenter.Core.csproj", "src/RehabCenter.Core/"]
+COPY ["src/RehabCenter.Infrastructure/RehabCenter.Infrastructure.csproj", "src/RehabCenter.Infrastructure/"]
+
+RUN dotnet restore "src/RehabCenter.API/RehabCenter.API.csproj"
+
+# Стадия 2: Сборка
+FROM restore AS build
+COPY src/ src/
+WORKDIR "/src/src/RehabCenter.API"
+RUN dotnet build "RehabCenter.API.csproj" -c Release -o /app/build --no-restore
+
+# Стадия 3: Публикация с ReadyToRun
+FROM build AS publish
+RUN dotnet publish "RehabCenter.API.csproj" \
+    -c Release \
+    -o /app/publish \
+    --no-restore \
+    --no-build \
+    /p:UseAppHost=false \
+    /p:PublishReadyToRun=true \
+    /p:PublishTrimmed=false
+
+# Стадия 4: Runtime (минимальный образ Alpine)
+FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS final
+WORKDIR /app
+
+# Установка культур для локализации
+RUN apk add --no-cache icu-libs icu-data-full
+
+# Копирование только скомпилированных файлов
+COPY --from=publish /app/publish .
+
+# Экспонируем порты
+EXPOSE 80
+EXPOSE 443
+
+# ✅ Запуск скомпилированного приложения (быстро!)
+ENTRYPOINT ["dotnet", "RehabCenter.API.dll"]
+
+

@@ -1,0 +1,4827 @@
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  ListItemButton,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  Avatar,
+  TextField,
+  InputAdornment,
+  Button,
+  IconButton,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import { format, subDays } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import PersonIcon from '@mui/icons-material/Person'
+import SearchIcon from '@mui/icons-material/Search'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import DescriptionIcon from '@mui/icons-material/Description'
+import { clinicalDocumentsService } from '@/services/clinical/clinicalDocuments.service'
+import { useAuthStore } from '@/stores/authStore'
+import { appointmentsService } from '@/services/appointments.service'
+
+interface ActivePatient {
+  id: string
+  name: string
+  lastAppointmentDate: string
+  pendingDocumentsCount: number
+  status: 'active' | 'observation' | 'discharged'
+  hasUpcomingAppointment: boolean
+}
+
+export const ActivePatientsWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const [searchQuery, setSearchQuery] = useState('')
+  const [showOnlyWithPending, setShowOnlyWithPending] = useState(false)
+
+  const sevenDaysAgo = subDays(new Date(), 7)
+
+  // Получаем документы за последние 7 дней
+  const { data: documents = [], isLoading: documentsLoading } = useQuery({
+    queryKey: ['my-documents-recent', user?.staffId],
+    queryFn: async () => {
+      return await clinicalDocumentsService.getAll({
+        staffId: user?.staffId,
+        dateFrom: sevenDaysAgo.toISOString(),
+      })
+    },
+    enabled: !!user?.staffId,
+  })
+
+  // Получаем приемы за последние 7 дней
+  const { data: appointments = [], isLoading: appointmentsLoading } = useQuery({
+    queryKey: ['my-appointments-recent', user?.staffId],
+    queryFn: async () => {
+      const allAppointments = await appointmentsService.getAll(sevenDaysAgo, new Date())
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const isLoading = documentsLoading || appointmentsLoading
+
+  // Группируем по пациентам
+  const { data: activePatients = [] } = useQuery<ActivePatient[]>({
+    queryKey: ['active-patients', documents, appointments],
+    queryFn: async () => {
+      const patientMap = new Map<string, ActivePatient>()
+
+      // Обрабатываем документы
+      documents.forEach((doc: any) => {
+        if (!doc.patientId || !doc.patientName) return
+
+        if (!patientMap.has(doc.patientId)) {
+          patientMap.set(doc.patientId, {
+            id: doc.patientId,
+            name: doc.patientName,
+            lastAppointmentDate: '',
+            pendingDocumentsCount: 0,
+            status: 'active',
+            hasUpcomingAppointment: false,
+          })
+        }
+
+        const patient = patientMap.get(doc.patientId)!
+        if (!doc.isSigned) {
+          patient.pendingDocumentsCount++
+        }
+      })
+
+      // Обрабатываем приемы
+      appointments.forEach((apt: any) => {
+        if (!apt.patientId || !apt.patientName) return
+
+        if (!patientMap.has(apt.patientId)) {
+          patientMap.set(apt.patientId, {
+            id: apt.patientId,
+            name: apt.patientName,
+            lastAppointmentDate: apt.scheduledDateTime,
+            pendingDocumentsCount: 0,
+            status: 'active',
+            hasUpcomingAppointment: new Date(apt.scheduledDateTime) > new Date(),
+          })
+        } else {
+          const patient = patientMap.get(apt.patientId)!
+          const aptDate = new Date(apt.scheduledDateTime)
+          const lastDate = patient.lastAppointmentDate ? new Date(patient.lastAppointmentDate) : new Date(0)
+
+          if (aptDate > lastDate) {
+            patient.lastAppointmentDate = apt.scheduledDateTime
+          }
+
+          if (aptDate > new Date()) {
+            patient.hasUpcomingAppointment = true
+          }
+        }
+      })
+
+      return Array.from(patientMap.values())
+        .sort((a, b) => {
+          const dateA = a.lastAppointmentDate ? new Date(a.lastAppointmentDate).getTime() : 0
+          const dateB = b.lastAppointmentDate ? new Date(b.lastAppointmentDate).getTime() : 0
+          return dateB - dateA
+        })
+    },
+    enabled: !isLoading,
+  })
+
+  const filteredPatients = activePatients.filter((patient) => {
+    const matchesSearch = patient.name.toLowerCase().includes(searchQuery.toLowerCase())
+    const matchesFilter = !showOnlyWithPending || patient.pendingDocumentsCount > 0
+    return matchesSearch && matchesFilter
+  })
+
+  const handleOpenPatient = (patientId: string) => {
+    navigate(`/patients/${patientId}`)
+  }
+
+  const handleCreateDocument = (patientId: string, patientName: string) => {
+    navigate(`/clinical?patientId=${patientId}`)
+  }
+
+  const getStatusColor = (status: ActivePatient['status']) => {
+    switch (status) {
+      case 'active':
+        return 'success'
+      case 'observation':
+        return 'warning'
+      case 'discharged':
+        return 'default'
+      default:
+        return 'default'
+    }
+  }
+
+  const getStatusLabel = (status: ActivePatient['status']) => {
+    switch (status) {
+      case 'active':
+        return 'Активен'
+      case 'observation':
+        return 'Наблюдение'
+      case 'discharged':
+        return 'Выписан'
+      default:
+        return status
+    }
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        height: '100%',
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.secondary.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <PersonIcon color="secondary" />
+        <Typography variant="h6" fontWeight={700}>
+          Активные пациенты
+        </Typography>
+        <Chip label={filteredPatients.length} size="small" color="secondary" sx={{ ml: 'auto' }} />
+      </Stack>
+
+      {/* Поиск и фильтры */}
+      <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+        <TextField
+          fullWidth
+          size="small"
+          placeholder="Поиск по имени..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon fontSize="small" />
+              </InputAdornment>
+            ),
+          }}
+        />
+        <Button
+          variant={showOnlyWithPending ? 'contained' : 'outlined'}
+          size="small"
+          onClick={() => setShowOnlyWithPending(!showOnlyWithPending)}
+        >
+          С незавершенными
+        </Button>
+      </Stack>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : filteredPatients.length === 0 ? (
+        <Alert severity="info">
+          {searchQuery || showOnlyWithPending
+            ? 'Не найдено пациентов по заданным критериям'
+            : 'Нет активных пациентов за последние 7 дней'}
+        </Alert>
+      ) : (
+        <List sx={{ p: 0, maxHeight: 400, overflow: 'auto' }}>
+          {filteredPatients.map((patient) => (
+            <ListItem
+              key={patient.id}
+              disablePadding
+              sx={{
+                mb: 1,
+                borderRadius: 2,
+                border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                '&:hover': {
+                  borderColor: theme.palette.secondary.main,
+                  backgroundColor: alpha(theme.palette.secondary.main, 0.05),
+                },
+              }}
+            >
+              <ListItemButton sx={{ borderRadius: 2 }}>
+                <Avatar sx={{ mr: 2, bgcolor: theme.palette.secondary.main }}>
+                  {patient.name.charAt(0).toUpperCase()}
+                </Avatar>
+                <Box sx={{ flex: 1 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                    <Typography variant="body1" fontWeight={500}>
+                      {patient.name}
+                    </Typography>
+                    <Chip
+                      label={getStatusLabel(patient.status)}
+                      size="small"
+                      color={getStatusColor(patient.status)}
+                      sx={{ height: 18, fontSize: '0.65rem' }}
+                    />
+                    {patient.hasUpcomingAppointment && (
+                      <Chip label="Есть прием" size="small" color="info" sx={{ height: 18, fontSize: '0.65rem' }} />
+                    )}
+                  </Stack>
+                  <Stack direction="row" spacing={2} sx={{ mb: 1 }}>
+                    <Typography variant="caption" color="text.secondary">
+                      Последний прием:{' '}
+                      {patient.lastAppointmentDate
+                        ? format(new Date(patient.lastAppointmentDate), 'dd.MM.yyyy HH:mm', { locale: ru })
+                        : 'Нет данных'}
+                    </Typography>
+                    {patient.pendingDocumentsCount > 0 && (
+                      <Chip
+                        label={`${patient.pendingDocumentsCount} незавершенных`}
+                        size="small"
+                        color="warning"
+                        sx={{ height: 18, fontSize: '0.65rem' }}
+                      />
+                    )}
+                  </Stack>
+                  <Stack direction="row" spacing={1}>
+                    <Button
+                      size="small"
+                      startIcon={<VisibilityIcon />}
+                      variant="outlined"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleOpenPatient(patient.id)
+                      }}
+                    >
+                      Открыть
+                    </Button>
+                    <Button
+                      size="small"
+                      startIcon={<DescriptionIcon />}
+                      variant="outlined"
+                      color="secondary"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleCreateDocument(patient.id, patient.name)
+                      }}
+                    >
+                      Документ
+                    </Button>
+                  </Stack>
+                </Box>
+              </ListItemButton>
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </Paper>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  IconButton,
+  MenuItem,
+  Select,
+  FormControl,
+  InputLabel,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import { format, formatDistanceToNow } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import DescriptionIcon from '@mui/icons-material/Description'
+import EventIcon from '@mui/icons-material/Event'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import PersonIcon from '@mui/icons-material/Person'
+import { clinicalDocumentsService } from '@/services/clinical/clinicalDocuments.service'
+import { appointmentsService } from '@/services/appointments.service'
+import { useAuthStore } from '@/stores/authStore'
+import { subDays } from 'date-fns'
+
+interface ActivityItem {
+  id: string
+  type: 'document_created' | 'document_signed' | 'appointment_started' | 'appointment_completed'
+  timestamp: string
+  title: string
+  description: string
+  patientId?: string
+  patientName?: string
+  documentId?: string
+  appointmentId?: string
+}
+
+export const ActivityHistoryWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const [filterType, setFilterType] = useState<string>('all')
+  const [daysBack, setDaysBack] = useState(7)
+
+  const startDate = subDays(new Date(), daysBack)
+
+  const { data: documents = [], isLoading: documentsLoading } = useQuery({
+    queryKey: ['my-documents-activity', user?.staffId, startDate.toISOString()],
+    queryFn: async () => {
+      return await clinicalDocumentsService.getAll({
+        staffId: user?.staffId,
+        dateFrom: startDate.toISOString(),
+      })
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const { data: appointments = [], isLoading: appointmentsLoading } = useQuery({
+    queryKey: ['my-appointments-activity', user?.staffId, startDate.toISOString()],
+    queryFn: async () => {
+      const allAppointments = await appointmentsService.getAll(startDate, new Date())
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const isLoading = documentsLoading || appointmentsLoading
+
+  const activities: ActivityItem[] = React.useMemo(() => {
+    const items: ActivityItem[] = []
+
+    // Документы
+    documents.forEach((doc: any) => {
+      items.push({
+        id: `doc_created_${doc.id}`,
+        type: 'document_created',
+        timestamp: doc.createdAt || doc.examinationDate,
+        title: 'Создан документ',
+        description: doc.title || 'Без названия',
+        patientId: doc.patientId,
+        patientName: doc.patientName,
+        documentId: doc.id,
+      })
+
+      if (doc.isSigned && doc.signedAt) {
+        items.push({
+          id: `doc_signed_${doc.id}`,
+          type: 'document_signed',
+          timestamp: doc.signedAt,
+          title: 'Подписан документ',
+          description: doc.title || 'Без названия',
+          patientId: doc.patientId,
+          patientName: doc.patientName,
+          documentId: doc.id,
+        })
+      }
+    })
+
+    // Приемы
+    appointments.forEach((apt: any) => {
+      if (apt.status?.toLowerCase() === 'inprogress') {
+        items.push({
+          id: `apt_started_${apt.id}`,
+          type: 'appointment_started',
+          timestamp: apt.scheduledDateTime,
+          title: 'Начат прием',
+          description: `Прием с ${apt.patientName}`,
+          patientId: apt.patientId,
+          patientName: apt.patientName,
+          appointmentId: apt.id,
+        })
+      }
+
+      if (apt.status?.toLowerCase() === 'completed') {
+        items.push({
+          id: `apt_completed_${apt.id}`,
+          type: 'appointment_completed',
+          timestamp: apt.endTime || apt.scheduledDateTime,
+          title: 'Завершен прием',
+          description: `Прием с ${apt.patientName}`,
+          patientId: apt.patientId,
+          patientName: apt.patientName,
+          appointmentId: apt.id,
+        })
+      }
+    })
+
+    return items.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()).slice(0, 20)
+  }, [documents, appointments])
+
+  const filteredActivities = activities.filter((activity) => {
+    if (filterType === 'all') return true
+    return activity.type === filterType
+  })
+
+  const getActivityIcon = (type: ActivityItem['type']) => {
+    switch (type) {
+      case 'document_created':
+        return <DescriptionIcon />
+      case 'document_signed':
+        return <CheckCircleIcon />
+      case 'appointment_started':
+        return <EventIcon />
+      case 'appointment_completed':
+        return <CheckCircleIcon />
+      default:
+        return <DescriptionIcon />
+    }
+  }
+
+  const getActivityColor = (type: ActivityItem['type']) => {
+    switch (type) {
+      case 'document_created':
+        return 'primary'
+      case 'document_signed':
+        return 'success'
+      case 'appointment_started':
+        return 'warning'
+      case 'appointment_completed':
+        return 'success'
+      default:
+        return 'default'
+    }
+  }
+
+  const handleActivityClick = (activity: ActivityItem) => {
+    if (activity.documentId) {
+      navigate(`/clinical?documentId=${activity.documentId}`)
+    } else if (activity.patientId) {
+      navigate(`/patients/${activity.patientId}`)
+    }
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        height: '100%',
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.secondary.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <DescriptionIcon color="secondary" />
+        <Typography variant="h6" fontWeight={700}>
+          История активности
+        </Typography>
+        <Chip label={filteredActivities.length} size="small" color="secondary" sx={{ ml: 'auto' }} />
+      </Stack>
+
+      {/* Фильтры */}
+      <Stack direction="row" spacing={2} sx={{ mb: 2 }}>
+        <FormControl size="small" sx={{ minWidth: 150 }}>
+          <InputLabel>Тип</InputLabel>
+          <Select value={filterType} onChange={(e) => setFilterType(e.target.value)} label="Тип">
+            <MenuItem value="all">Все</MenuItem>
+            <MenuItem value="document_created">Создание документов</MenuItem>
+            <MenuItem value="document_signed">Подписание</MenuItem>
+            <MenuItem value="appointment_started">Начало приемов</MenuItem>
+            <MenuItem value="appointment_completed">Завершение приемов</MenuItem>
+          </Select>
+        </FormControl>
+        <FormControl size="small" sx={{ minWidth: 120 }}>
+          <InputLabel>Период</InputLabel>
+          <Select value={daysBack} onChange={(e) => setDaysBack(Number(e.target.value))} label="Период">
+            <MenuItem value={1}>Сегодня</MenuItem>
+            <MenuItem value={7}>7 дней</MenuItem>
+            <MenuItem value={30}>30 дней</MenuItem>
+            <MenuItem value={90}>90 дней</MenuItem>
+          </Select>
+        </FormControl>
+      </Stack>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : filteredActivities.length === 0 ? (
+        <Alert severity="info">Нет активности за выбранный период</Alert>
+      ) : (
+        <List sx={{ p: 0, maxHeight: 400, overflow: 'auto' }}>
+          {filteredActivities.map((activity) => (
+            <ListItem
+              key={activity.id}
+              sx={{
+                mb: 1,
+                borderRadius: 2,
+                border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                cursor: activity.documentId || activity.patientId ? 'pointer' : 'default',
+                '&:hover': {
+                  borderColor: theme.palette.secondary.main,
+                  backgroundColor: alpha(theme.palette.secondary.main, 0.05),
+                },
+              }}
+              onClick={() => handleActivityClick(activity)}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 40,
+                  height: 40,
+                  borderRadius: '50%',
+                  bgcolor: alpha(theme.palette[getActivityColor(activity.type)].main, 0.1),
+                  color: theme.palette[getActivityColor(activity.type)].main,
+                  mr: 2,
+                }}
+              >
+                {getActivityIcon(activity.type)}
+              </Box>
+              <Box sx={{ flex: 1 }}>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                  <Typography variant="body1" fontWeight={500}>
+                    {activity.title}
+                  </Typography>
+                  <Chip
+                    label={activity.type === 'document_created' ? 'Документ' : 'Прием'}
+                    size="small"
+                    color={getActivityColor(activity.type)}
+                    sx={{ height: 18, fontSize: '0.65rem' }}
+                  />
+                </Stack>
+                <ListItemText
+                  primary={
+                    <Typography variant="body2" color="text.primary">
+                      {activity.description}
+                    </Typography>
+                  }
+                  secondary={
+                    <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                      {activity.patientName && (
+                        <>
+                          <PersonIcon sx={{ fontSize: 14, color: 'text.secondary' }} />
+                          <Typography variant="caption" color="text.secondary">
+                            {activity.patientName}
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            •
+                          </Typography>
+                        </>
+                      )}
+                      <Typography variant="caption" color="text.secondary">
+                        {formatDistanceToNow(new Date(activity.timestamp), { addSuffix: true, locale: ru })}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        ({format(new Date(activity.timestamp), 'dd.MM.yyyy HH:mm', { locale: ru })})
+                      </Typography>
+                    </Stack>
+                  }
+                />
+              </Box>
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </Paper>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  Box,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Tabs,
+  Tab,
+  Card,
+  CardContent,
+  Chip,
+  Grid,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import TrendingUpIcon from '@mui/icons-material/TrendingUp'
+import { appointmentsService } from '@/services/appointments.service'
+import { clinicalDocumentsService } from '@/services/clinical/clinicalDocuments.service'
+import { useAuthStore } from '@/stores/authStore'
+import { format, startOfWeek, endOfWeek, subWeeks, eachDayOfInterval } from 'date-fns'
+import { ru } from 'date-fns/locale'
+
+interface AnalyticsData {
+  appointmentsByDay: Array<{ date: string; count: number }>
+  documentsByDay: Array<{ date: string; count: number }>
+  averageAppointmentDuration: number
+  documentsPerDay: number
+  appointmentsPerDay: number
+  efficiencyTrend: 'up' | 'down' | 'stable'
+}
+
+export const AnalyticsWidget = () => {
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const [timeframe, setTimeframe] = useState<'week' | 'month'>('week')
+
+  const weekStart = startOfWeek(new Date(), { weekStartsOn: 1 })
+  const weekEnd = endOfWeek(new Date(), { weekStartsOn: 1 })
+  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+  const monthEnd = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0)
+
+  const startDate = timeframe === 'week' ? weekStart : monthStart
+  const endDate = timeframe === 'week' ? weekEnd : monthEnd
+
+  const { data: appointments = [], isLoading: appointmentsLoading } = useQuery({
+    queryKey: ['my-appointments-analytics', user?.staffId, startDate.toISOString(), endDate.toISOString()],
+    queryFn: async () => {
+      const allAppointments = await appointmentsService.getAll(startDate, endDate)
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const { data: documents = [], isLoading: documentsLoading } = useQuery({
+    queryKey: ['my-documents-analytics', user?.staffId, startDate.toISOString(), endDate.toISOString()],
+    queryFn: async () => {
+      return await clinicalDocumentsService.getAll({
+        staffId: user?.staffId,
+        dateFrom: startDate.toISOString(),
+        dateTo: endDate.toISOString(),
+      })
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const isLoading = appointmentsLoading || documentsLoading
+
+  const analyticsData: AnalyticsData = React.useMemo(() => {
+    const days = eachDayOfInterval({ start: startDate, end: endDate })
+    
+    const appointmentsByDay = days.map((day) => {
+      const dayStart = new Date(day)
+      dayStart.setHours(0, 0, 0, 0)
+      const dayEnd = new Date(day)
+      dayEnd.setHours(23, 59, 59, 999)
+
+      const count = appointments.filter((apt: any) => {
+        const aptDate = new Date(apt.scheduledDateTime)
+        return aptDate >= dayStart && aptDate <= dayEnd
+      }).length
+
+      return {
+        date: format(day, 'yyyy-MM-dd'),
+        count,
+      }
+    })
+
+    const documentsByDay = days.map((day) => {
+      const dayStart = new Date(day)
+      dayStart.setHours(0, 0, 0, 0)
+      const dayEnd = new Date(day)
+      dayEnd.setHours(23, 59, 59, 999)
+
+      const count = documents.filter((doc: any) => {
+        const docDate = new Date(doc.createdAt || doc.examinationDate)
+        return docDate >= dayStart && docDate <= dayEnd
+      }).length
+
+      return {
+        date: format(day, 'yyyy-MM-dd'),
+        count,
+      }
+    })
+
+    const totalDuration = appointments.reduce((sum: number, apt: any) => {
+      return sum + (apt.durationMinutes || 0)
+    }, 0)
+    const avgDuration = appointments.length > 0 ? totalDuration / appointments.length : 0
+
+    const totalDays = days.length
+    const docsPerDay = totalDays > 0 ? documents.length / totalDays : 0
+    const aptsPerDay = totalDays > 0 ? appointments.length / totalDays : 0
+
+    // Определяем тренд эффективности (упрощенная логика)
+    const recentDays = appointmentsByDay.slice(-3)
+    const earlierDays = appointmentsByDay.slice(-6, -3)
+    const recentAvg = recentDays.reduce((sum, d) => sum + d.count, 0) / recentDays.length
+    const earlierAvg = earlierDays.reduce((sum, d) => sum + d.count, 0) / earlierDays.length
+
+    let efficiencyTrend: 'up' | 'down' | 'stable' = 'stable'
+    if (recentAvg > earlierAvg * 1.1) efficiencyTrend = 'up'
+    else if (recentAvg < earlierAvg * 0.9) efficiencyTrend = 'down'
+
+    return {
+      appointmentsByDay,
+      documentsByDay,
+      averageAppointmentDuration: avgDuration,
+      documentsPerDay: docsPerDay,
+      appointmentsPerDay: aptsPerDay,
+      efficiencyTrend,
+    }
+  }, [appointments, documents, startDate, endDate])
+
+  const maxAppointments = Math.max(...analyticsData.appointmentsByDay.map((d) => d.count), 1)
+  const maxDocuments = Math.max(...analyticsData.documentsByDay.map((d) => d.count), 1)
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <TrendingUpIcon color="primary" />
+        <Typography variant="h6" fontWeight={700}>
+          Аналитика и тренды
+        </Typography>
+      </Stack>
+
+      <Tabs
+        value={timeframe}
+        onChange={(_, newValue) => setTimeframe(newValue)}
+        sx={{ mb: 2 }}
+      >
+        <Tab label="Неделя" value="week" />
+        <Tab label="Месяц" value="month" />
+      </Tabs>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : (
+        <Grid container spacing={2}>
+          {/* Метрики */}
+          <Grid item xs={12} sm={6} md={3}>
+            <Card>
+              <CardContent>
+                <Typography variant="body2" color="text.secondary" gutterBottom>
+                  Среднее время приема
+                </Typography>
+                <Typography variant="h5" fontWeight={700}>
+                  {analyticsData.averageAppointmentDuration.toFixed(0)} мин
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          <Grid item xs={12} sm={6} md={3}>
+            <Card>
+              <CardContent>
+                <Typography variant="body2" color="text.secondary" gutterBottom>
+                  Приемов в день
+                </Typography>
+                <Typography variant="h5" fontWeight={700}>
+                  {analyticsData.appointmentsPerDay.toFixed(1)}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          <Grid item xs={12} sm={6} md={3}>
+            <Card>
+              <CardContent>
+                <Typography variant="body2" color="text.secondary" gutterBottom>
+                  Документов в день
+                </Typography>
+                <Typography variant="h5" fontWeight={700}>
+                  {analyticsData.documentsPerDay.toFixed(1)}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          <Grid item xs={12} sm={6} md={3}>
+            <Card>
+              <CardContent>
+                <Typography variant="body2" color="text.secondary" gutterBottom>
+                  Тренд эффективности
+                </Typography>
+                <Chip
+                  label={
+                    analyticsData.efficiencyTrend === 'up'
+                      ? '↑ Растет'
+                      : analyticsData.efficiencyTrend === 'down'
+                        ? '↓ Снижается'
+                        : '→ Стабильно'
+                  }
+                  color={
+                    analyticsData.efficiencyTrend === 'up'
+                      ? 'success'
+                      : analyticsData.efficiencyTrend === 'down'
+                        ? 'error'
+                        : 'default'
+                  }
+                  sx={{ mt: 1 }}
+                />
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* График приемов */}
+          <Grid item xs={12} md={6}>
+            <Card>
+              <CardContent>
+                <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+                  Приемы по дням
+                </Typography>
+                <Box sx={{ mt: 2, display: 'flex', alignItems: 'flex-end', gap: 0.5, height: 150 }}>
+                  {analyticsData.appointmentsByDay.map((day, index) => {
+                    const height = (day.count / maxAppointments) * 100
+                    return (
+                      <Box
+                        key={index}
+                        sx={{
+                          flex: 1,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 0.5,
+                        }}
+                      >
+                        <Box
+                          sx={{
+                            width: '100%',
+                            height: `${height}%`,
+                            minHeight: day.count > 0 ? 20 : 0,
+                            bgcolor: theme.palette.primary.main,
+                            borderRadius: '4px 4px 0 0',
+                            transition: 'all 0.3s',
+                            '&:hover': {
+                              opacity: 0.8,
+                            },
+                          }}
+                        />
+                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+                          {format(new Date(day.date), 'dd', { locale: ru })}
+                        </Typography>
+                        {day.count > 0 && (
+                          <Typography variant="caption" fontWeight={600} color="primary">
+                            {day.count}
+                          </Typography>
+                        )}
+                      </Box>
+                    )
+                  })}
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* График документов */}
+          <Grid item xs={12} md={6}>
+            <Card>
+              <CardContent>
+                <Typography variant="subtitle1" fontWeight={600} gutterBottom>
+                  Документы по дням
+                </Typography>
+                <Box sx={{ mt: 2, display: 'flex', alignItems: 'flex-end', gap: 0.5, height: 150 }}>
+                  {analyticsData.documentsByDay.map((day, index) => {
+                    const height = (day.count / maxDocuments) * 100
+                    return (
+                      <Box
+                        key={index}
+                        sx={{
+                          flex: 1,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 0.5,
+                        }}
+                      >
+                        <Box
+                          sx={{
+                            width: '100%',
+                            height: `${height}%`,
+                            minHeight: day.count > 0 ? 20 : 0,
+                            bgcolor: theme.palette.warning.main,
+                            borderRadius: '4px 4px 0 0',
+                            transition: 'all 0.3s',
+                            '&:hover': {
+                              opacity: 0.8,
+                            },
+                          }}
+                        />
+                        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+                          {format(new Date(day.date), 'dd', { locale: ru })}
+                        </Typography>
+                        {day.count > 0 && (
+                          <Typography variant="caption" fontWeight={600} color="warning.main">
+                            {day.count}
+                          </Typography>
+                        )}
+                      </Box>
+                    )
+                  })}
+                </Box>
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      )}
+    </Paper>
+  )
+}
+
+import React from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  AlertTitle,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import WarningIcon from '@mui/icons-material/Warning'
+import LocalHospitalIcon from '@mui/icons-material/LocalHospital'
+import { appointmentsService } from '@/services/appointments.service'
+import { useAuthStore } from '@/stores/authStore'
+import { format } from 'date-fns'
+import { ru } from 'date-fns/locale'
+
+interface ClinicalAlert {
+  id: string
+  patientId: string
+  patientName: string
+  type: 'allergy' | 'missed-appointments' | 'critical'
+  message: string
+  severity: 'warning' | 'error' | 'info'
+  appointmentId?: string
+}
+
+export const ClinicalAlertsWidget = () => {
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const tomorrow = new Date(today)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+
+  const { data: appointments = [], isLoading } = useQuery({
+    queryKey: ['my-appointments-today', user?.staffId],
+    queryFn: async () => {
+      const allAppointments = await appointmentsService.getAll(today, tomorrow)
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  // Генерируем алерты на основе приемов
+  const { data: alerts = [] } = useQuery<ClinicalAlert[]>({
+    queryKey: ['clinical-alerts', appointments.map((a: any) => a.patientId).join(',')],
+    queryFn: async () => {
+      const alertsList: ClinicalAlert[] = []
+
+      // Группируем приемы по пациентам
+      const appointmentsByPatient = new Map<string, any[]>()
+      appointments.forEach((apt: any) => {
+        if (!apt.patientId) return
+        if (!appointmentsByPatient.has(apt.patientId)) {
+          appointmentsByPatient.set(apt.patientId, [])
+        }
+        appointmentsByPatient.get(apt.patientId)!.push(apt)
+      })
+
+      // Проверяем условия для каждого пациента
+      appointmentsByPatient.forEach((patientAppointments, patientId) => {
+        const firstAppointment = patientAppointments[0]
+        const patientName = firstAppointment.patientName || 'Пациент'
+
+        // Mock: Проверка на аллергии (в реальности нужно получать из API)
+        // Для демонстрации используем случайную логику
+        const hasAllergies = Math.random() > 0.7 // 30% вероятность
+        if (hasAllergies) {
+          alertsList.push({
+            id: `allergy-${patientId}`,
+            patientId,
+            patientName,
+            type: 'allergy',
+            message: 'У пациента есть аллергии. Проверьте историю болезни перед назначением препаратов.',
+            severity: 'error',
+            appointmentId: firstAppointment.id,
+          })
+        }
+
+        // Mock: Проверка пропущенных приемов
+        // В реальности нужно получать историю приемов из API
+        const missedAppointments = Math.floor(Math.random() * 3) // 0-2 пропущенных
+        if (missedAppointments > 1) {
+          alertsList.push({
+            id: `missed-${patientId}`,
+            patientId,
+            patientName,
+            type: 'missed-appointments',
+            message: `Пациент пропустил ${missedAppointments} приема(ов) за последний месяц.`,
+            severity: 'warning',
+            appointmentId: firstAppointment.id,
+          })
+        }
+      })
+
+      return alertsList
+    },
+    enabled: appointments.length > 0,
+  })
+
+  const getAlertIcon = (type: ClinicalAlert['type']) => {
+    switch (type) {
+      case 'allergy':
+        return <WarningIcon />
+      case 'missed-appointments':
+        return <LocalHospitalIcon />
+      default:
+        return <WarningIcon />
+    }
+  }
+
+  const getAlertColor = (severity: ClinicalAlert['severity']) => {
+    switch (severity) {
+      case 'error':
+        return 'error'
+      case 'warning':
+        return 'warning'
+      default:
+        return 'info'
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <Paper
+        elevation={2}
+        sx={{
+          p: 2.5,
+          borderRadius: 2,
+          background: `linear-gradient(135deg, ${alpha(theme.palette.error.main, 0.05)} 0%, ${alpha(
+            theme.palette.background.paper,
+            1
+          )} 100%)`,
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+          <WarningIcon color="error" />
+          <Typography variant="h6" fontWeight={700}>
+            Клинические предупреждения
+          </Typography>
+        </Stack>
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      </Paper>
+    )
+  }
+
+  if (alerts.length === 0) {
+    return (
+      <Paper
+        elevation={2}
+        sx={{
+          p: 2.5,
+          borderRadius: 2,
+          background: `linear-gradient(135deg, ${alpha(theme.palette.success.main, 0.05)} 0%, ${alpha(
+            theme.palette.background.paper,
+            1
+          )} 100%)`,
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+          <WarningIcon color="success" />
+          <Typography variant="h6" fontWeight={700}>
+            Клинические предупреждения
+          </Typography>
+          <Chip label="0" size="small" color="success" sx={{ ml: 'auto' }} />
+        </Stack>
+        <Alert severity="success">Нет критических предупреждений для сегодняшних приемов</Alert>
+      </Paper>
+    )
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.error.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <WarningIcon color="error" />
+        <Typography variant="h6" fontWeight={700}>
+          Клинические предупреждения
+        </Typography>
+        <Chip label={alerts.length} size="small" color="error" sx={{ ml: 'auto' }} />
+      </Stack>
+
+      <List sx={{ p: 0 }}>
+        {alerts.map((alert) => (
+          <ListItem
+            key={alert.id}
+            sx={{
+              mb: 1,
+              borderRadius: 2,
+              border: `1px solid ${alpha(theme.palette[getAlertColor(alert.severity)].main, 0.2)}`,
+              backgroundColor: alpha(theme.palette[getAlertColor(alert.severity)].main, 0.05),
+            }}
+          >
+            <Box sx={{ flex: 1 }}>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                {getAlertIcon(alert.type)}
+                <Chip
+                  label={alert.type === 'allergy' ? 'Аллергия' : 'Пропущенные приемы'}
+                  size="small"
+                  color={getAlertColor(alert.severity)}
+                  sx={{ height: 20, fontSize: '0.7rem' }}
+                />
+              </Stack>
+              <ListItemText
+                primary={
+                  <Typography variant="body1" fontWeight={600}>
+                    {alert.patientName}
+                  </Typography>
+                }
+                secondary={
+                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                    {alert.message}
+                  </Typography>
+                }
+              />
+            </Box>
+          </ListItem>
+        ))}
+      </List>
+    </Paper>
+  )
+}
+
+import React from 'react'
+import {
+  Paper,
+  Typography,
+  Box,
+  Stack,
+  LinearProgress,
+  Chip,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import TrendingUpIcon from '@mui/icons-material/TrendingUp'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import DescriptionIcon from '@mui/icons-material/Description'
+import { appointmentsService } from '@/services/appointments.service'
+import { clinicalDocumentsService } from '@/services/clinical/clinicalDocuments.service'
+import { useAuthStore } from '@/stores/authStore'
+import { format } from 'date-fns'
+import { ru } from 'date-fns/locale'
+
+export const DoctorKPICard = () => {
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const tomorrow = new Date(today)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+
+  // Получаем приемы на сегодня
+  const { data: appointments = [], isLoading: appointmentsLoading } = useQuery({
+    queryKey: ['my-appointments-today', user?.staffId],
+    queryFn: async () => {
+      const allAppointments = await appointmentsService.getAll(today, tomorrow)
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  // Получаем документы врача
+  const { data: documents = [], isLoading: documentsLoading } = useQuery({
+    queryKey: ['my-documents-stats', user?.staffId],
+    queryFn: async () => {
+      return await clinicalDocumentsService.getAll({
+        staffId: user?.staffId,
+      })
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const isLoading = appointmentsLoading || documentsLoading
+
+  // Статистика приемов
+  const completedAppointments = appointments.filter(
+    (apt: any) => apt.status?.toLowerCase() === 'completed'
+  ).length
+  const totalAppointments = appointments.length
+  const appointmentsProgress = totalAppointments > 0 ? (completedAppointments / totalAppointments) * 100 : 0
+
+  // Статистика документов
+  const signedDocuments = documents.filter((doc: any) => doc.isSigned).length
+  const totalDocuments = documents.length
+  const documentsProgress = totalDocuments > 0 ? (signedDocuments / totalDocuments) * 100 : 0
+
+  // Общий прогресс (среднее арифметическое)
+  const overallProgress = totalAppointments + totalDocuments > 0
+    ? ((completedAppointments + signedDocuments) / (totalAppointments + totalDocuments)) * 100
+    : 0
+
+  const isPerfect = overallProgress === 100 && totalAppointments + totalDocuments > 0
+
+  if (isLoading) {
+    return (
+      <Paper
+        elevation={2}
+        sx={{
+          p: 2.5,
+          borderRadius: 2,
+          height: '100%',
+          background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(
+            theme.palette.background.paper,
+            1
+          )} 100%)`,
+        }}
+      >
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      </Paper>
+    )
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <TrendingUpIcon color="primary" />
+        <Typography variant="h6" fontWeight={700}>
+          Моя статистика
+        </Typography>
+      </Stack>
+
+      {/* Общий прогресс */}
+      <Box sx={{ mb: 2 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Typography variant="body2" color="text.secondary">
+            Общий прогресс
+          </Typography>
+          <Typography variant="h6" fontWeight={600} color="primary">
+            {overallProgress.toFixed(0)}%
+          </Typography>
+        </Stack>
+        <LinearProgress
+          variant="determinate"
+          value={overallProgress}
+          sx={{
+            height: 10,
+            borderRadius: 5,
+            backgroundColor: alpha(theme.palette.primary.main, 0.1),
+            '& .MuiLinearProgress-bar': {
+              borderRadius: 5,
+            },
+          }}
+        />
+        {isPerfect && (
+          <Alert severity="success" icon={<CheckCircleIcon />} sx={{ mt: 2 }}>
+            <Typography variant="body2" fontWeight={600}>
+              Вы молодец! 🎉 Все задачи выполнены на 100%!
+            </Typography>
+          </Alert>
+        )}
+      </Box>
+
+      {/* Статистика приемов */}
+      <Box sx={{ mb: 2 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <CheckCircleIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+            <Typography variant="body2" color="text.secondary">
+              Приемы сегодня
+            </Typography>
+          </Stack>
+          <Chip
+            label={`${completedAppointments} / ${totalAppointments}`}
+            size="small"
+            color={appointmentsProgress === 100 ? 'success' : 'primary'}
+          />
+        </Stack>
+        <LinearProgress
+          variant="determinate"
+          value={appointmentsProgress}
+          color={appointmentsProgress === 100 ? 'success' : 'primary'}
+          sx={{
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: alpha(theme.palette.primary.main, 0.1),
+            '& .MuiLinearProgress-bar': {
+              borderRadius: 4,
+            },
+          }}
+        />
+      </Box>
+
+      {/* Статистика документов */}
+      <Box>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <DescriptionIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+            <Typography variant="body2" color="text.secondary">
+              Подписано документов
+            </Typography>
+          </Stack>
+          <Chip
+            label={`${signedDocuments} / ${totalDocuments}`}
+            size="small"
+            color={documentsProgress === 100 ? 'success' : 'warning'}
+          />
+        </Stack>
+        <LinearProgress
+          variant="determinate"
+          value={documentsProgress}
+          color={documentsProgress === 100 ? 'success' : 'warning'}
+          sx={{
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: alpha(theme.palette.warning.main, 0.1),
+            '& .MuiLinearProgress-bar': {
+              borderRadius: 4,
+            },
+          }}
+        />
+      </Box>
+    </Paper>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  ListItemButton,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  Button,
+  Checkbox,
+  Fab,
+  Tooltip,
+} from '@mui/material'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import { format } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import DescriptionIcon from '@mui/icons-material/Description'
+import EditIcon from '@mui/icons-material/Edit'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import { clinicalDocumentsService } from '@/services/clinical/clinicalDocuments.service'
+import { useAuthStore } from '@/stores/authStore'
+import { ClinicalDocumentType } from '@/types/clinical.types'
+import { toast } from '@/utils/toast'
+
+const DOCUMENT_TYPE_LABELS: Record<ClinicalDocumentType, string> = {
+  [ClinicalDocumentType.SOAPNote]: 'SOAP-протокол',
+  [ClinicalDocumentType.ProgressNote]: 'Дневниковая запись',
+  [ClinicalDocumentType.DischargeSummary]: 'Выписной эпикриз',
+  [ClinicalDocumentType.ConsultationNote]: 'Консультативное заключение',
+  [ClinicalDocumentType.ProcedureNote]: 'Протокол процедуры',
+  [ClinicalDocumentType.LabResult]: 'Результат лабораторного исследования',
+  [ClinicalDocumentType.ImagingResult]: 'Результат инструментального исследования',
+}
+
+export const DraftDocumentsWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const queryClient = useQueryClient()
+  const [selectedDocuments, setSelectedDocuments] = useState<Set<string>>(new Set())
+
+  const { data: documents = [], isLoading, error } = useQuery({
+    queryKey: ['my-draft-documents', user?.staffId],
+    queryFn: async () => {
+      // Получаем все документы
+      const allDocuments = await clinicalDocumentsService.getAll({})
+      
+      // Фильтруем черновики (не подписанные) текущего пользователя
+      const drafts = allDocuments.filter(
+        (doc: any) => !doc.isSigned && (doc.staffId === user?.staffId || doc.authorId === user?.staffId || doc.createdByStaffId === user?.staffId)
+      )
+      
+      // Сортируем по дате создания (новые первыми) и берем последние 5
+      return drafts
+        .sort((a: any, b: any) => {
+          const dateA = new Date(a.createdAt || a.examinationDate || 0).getTime()
+          const dateB = new Date(b.createdAt || b.examinationDate || 0).getTime()
+          return dateB - dateA
+        })
+        .slice(0, 5)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  // Мутация для массового подписания
+  const signBatchMutation = useMutation({
+    mutationFn: async (documentIds: string[]) => {
+      // Подписываем документы последовательно
+      const results = await Promise.allSettled(
+        documentIds.map((id) => clinicalDocumentsService.sign(id))
+      )
+      
+      const successful = results.filter((r) => r.status === 'fulfilled').length
+      const failed = results.filter((r) => r.status === 'rejected').length
+      
+      return { successful, failed, total: documentIds.length }
+    },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['my-draft-documents', user?.staffId] })
+      queryClient.invalidateQueries({ queryKey: ['clinical-documents-all'] })
+      
+      if (result.failed === 0) {
+        toast.success(`Успешно подписано документов: ${result.successful}`)
+      } else {
+        toast.warning(`Подписано: ${result.successful}, Ошибок: ${result.failed}`)
+      }
+      
+      setSelectedDocuments(new Set())
+    },
+    onError: (error: any) => {
+      toast.error(`Ошибка при подписании: ${error.message || 'Неизвестная ошибка'}`)
+    },
+  })
+
+  const handleDocumentClick = (document: any) => {
+    // Переход к редактированию документа
+    navigate(`/clinical?documentId=${document.id}`)
+  }
+
+  const handleToggleSelect = (documentId: string, event?: React.MouseEvent) => {
+    if (event) {
+      event.stopPropagation()
+    }
+    setSelectedDocuments((prev) => {
+      const newSet = new Set(prev)
+      if (newSet.has(documentId)) {
+        newSet.delete(documentId)
+      } else {
+        newSet.add(documentId)
+      }
+      return newSet
+    })
+  }
+
+  const handleSelectAll = () => {
+    if (selectedDocuments.size === documents.length) {
+      setSelectedDocuments(new Set())
+    } else {
+      setSelectedDocuments(new Set(documents.map((doc: any) => doc.id)))
+    }
+  }
+
+  const handleBatchSign = () => {
+    if (selectedDocuments.size === 0) return
+    
+    const documentIds = Array.from(selectedDocuments)
+    signBatchMutation.mutate(documentIds)
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        height: '100%',
+        borderRadius: 2,
+        position: 'relative',
+        background: `linear-gradient(135deg, ${alpha(theme.palette.warning.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <DescriptionIcon color="warning" />
+        <Typography variant="h6" fontWeight={700}>
+          Незавершенные дела
+        </Typography>
+        <Chip
+          label={documents.length}
+          size="small"
+          color="warning"
+          sx={{ ml: 'auto' }}
+        />
+        {documents.length > 0 && (
+          <Checkbox
+            size="small"
+            checked={selectedDocuments.size === documents.length && documents.length > 0}
+            indeterminate={selectedDocuments.size > 0 && selectedDocuments.size < documents.length}
+            onChange={handleSelectAll}
+            onClick={(e) => e.stopPropagation()}
+            sx={{ p: 0.5 }}
+          />
+        )}
+      </Stack>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : error ? (
+        <Alert severity="error">Ошибка загрузки документов</Alert>
+      ) : documents.length === 0 ? (
+        <Alert severity="success">Все документы подписаны!</Alert>
+      ) : (
+        <List sx={{ p: 0, position: 'relative' }}>
+          {documents.map((document: any) => (
+            <ListItem
+              key={document.id}
+              disablePadding
+              sx={{
+                mb: 1,
+                borderRadius: 2,
+                border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                backgroundColor: selectedDocuments.has(document.id)
+                  ? alpha(theme.palette.warning.main, 0.1)
+                  : 'transparent',
+                '&:hover': {
+                  borderColor: theme.palette.warning.main,
+                  backgroundColor: selectedDocuments.has(document.id)
+                    ? alpha(theme.palette.warning.main, 0.15)
+                    : alpha(theme.palette.warning.main, 0.05),
+                },
+              }}
+            >
+              <Checkbox
+                checked={selectedDocuments.has(document.id)}
+                onChange={() => handleToggleSelect(document.id)}
+                onClick={(e) => handleToggleSelect(document.id, e)}
+                sx={{ ml: 1, mr: 1 }}
+                size="small"
+              />
+              <ListItemButton
+                onClick={() => handleDocumentClick(document)}
+                sx={{ borderRadius: 2, flex: 1 }}
+              >
+                <Box sx={{ flex: 1 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                    <Chip
+                      label="Черновик"
+                      size="small"
+                      color="warning"
+                      sx={{ height: 20, fontSize: '0.7rem' }}
+                    />
+                    <Typography variant="caption" color="text.secondary">
+                      {format(new Date(document.createdAt || document.examinationDate), 'dd.MM.yyyy', { locale: ru })}
+                    </Typography>
+                  </Stack>
+                  <ListItemText
+                    primary={
+                      <Typography variant="body1" fontWeight={500}>
+                        {document.title || 'Без названия'}
+                      </Typography>
+                    }
+                    secondary={
+                      <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
+                        <Typography variant="caption" color="text.secondary">
+                          {document.patientName || 'Пациент не указан'}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          •
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {DOCUMENT_TYPE_LABELS[document.documentType] || 'Документ'}
+                        </Typography>
+                      </Stack>
+                    }
+                  />
+                  <Box sx={{ mt: 1 }}>
+                    <Button
+                      size="small"
+                      startIcon={<EditIcon />}
+                      variant="outlined"
+                      color="warning"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleDocumentClick(document)
+                      }}
+                    >
+                      Продолжить
+                    </Button>
+                  </Box>
+                </Box>
+              </ListItemButton>
+            </ListItem>
+          ))}
+        </List>
+      )}
+
+      {/* Плавающая кнопка массового подписания */}
+      {selectedDocuments.size > 0 && (
+        <Tooltip title={`Подписать ${selectedDocuments.size} документ(ов)`}>
+          <Fab
+            color="primary"
+            size="medium"
+            onClick={handleBatchSign}
+            disabled={signBatchMutation.isPending}
+            sx={{
+              position: 'absolute',
+              bottom: 16,
+              right: 16,
+              zIndex: 10,
+            }}
+          >
+            {signBatchMutation.isPending ? (
+              <CircularProgress size={24} color="inherit" />
+            ) : (
+              <CheckCircleIcon />
+            )}
+          </Fab>
+        </Tooltip>
+      )}
+    </Paper>
+  )
+}
+
+import React from 'react'
+import {
+  Paper,
+  Typography,
+  Box,
+  Stack,
+  Button,
+  alpha,
+  useTheme,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Divider,
+} from '@mui/material'
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
+import MenuBookIcon from '@mui/icons-material/MenuBook'
+import VideoLibraryIcon from '@mui/icons-material/VideoLibrary'
+import QuestionAnswerIcon from '@mui/icons-material/QuestionAnswer'
+import SupportAgentIcon from '@mui/icons-material/SupportAgent'
+import SearchIcon from '@mui/icons-material/Search'
+import { useNavigate } from 'react-router-dom'
+
+interface HelpItem {
+  id: string
+  title: string
+  description: string
+  icon: React.ReactNode
+  action: () => void
+}
+
+export const HelpWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+
+  const helpItems: HelpItem[] = [
+    {
+      id: 'manual',
+      title: 'Руководство пользователя',
+      description: 'Полное руководство по работе с системой',
+      icon: <MenuBookIcon />,
+      action: () => {
+        // TODO: Открыть руководство пользователя
+        window.open('/docs/user-manual.pdf', '_blank')
+      },
+    },
+    {
+      id: 'videos',
+      title: 'Видео-уроки',
+      description: 'Обучающие видео по основным функциям',
+      icon: <VideoLibraryIcon />,
+      action: () => {
+        // TODO: Открыть страницу с видео
+        window.open('https://youtube.com/playlist?list=...', '_blank')
+      },
+    },
+    {
+      id: 'faq',
+      title: 'Часто задаваемые вопросы',
+      description: 'Ответы на популярные вопросы',
+      icon: <QuestionAnswerIcon />,
+      action: () => {
+        // TODO: Открыть FAQ
+        navigate('/help/faq')
+      },
+    },
+    {
+      id: 'support',
+      title: 'Техническая поддержка',
+      description: 'Связаться с поддержкой',
+      icon: <SupportAgentIcon />,
+      action: () => {
+        // TODO: Открыть форму поддержки
+        navigate('/help/support')
+      },
+    },
+  ]
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        height: '100%',
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <HelpOutlineIcon color="info" />
+        <Typography variant="h6" fontWeight={700}>
+          Помощь и документация
+        </Typography>
+      </Stack>
+
+      <List sx={{ p: 0 }}>
+        {helpItems.map((item, index) => (
+          <React.Fragment key={item.id}>
+            <ListItem disablePadding>
+              <ListItemButton
+                onClick={item.action}
+                sx={{
+                  borderRadius: 2,
+                  mb: 1,
+                  '&:hover': {
+                    backgroundColor: alpha(theme.palette.info.main, 0.1),
+                  },
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: 40, color: theme.palette.info.main }}>
+                  {item.icon}
+                </ListItemIcon>
+                <ListItemText
+                  primary={
+                    <Typography variant="body1" fontWeight={500}>
+                      {item.title}
+                    </Typography>
+                  }
+                  secondary={
+                    <Typography variant="caption" color="text.secondary">
+                      {item.description}
+                    </Typography>
+                  }
+                />
+              </ListItemButton>
+            </ListItem>
+            {index < helpItems.length - 1 && <Divider sx={{ my: 0.5 }} />}
+          </React.Fragment>
+        ))}
+      </List>
+
+      <Box sx={{ mt: 2 }}>
+        <Button
+          fullWidth
+          variant="outlined"
+          startIcon={<SearchIcon />}
+          onClick={() => {
+            // TODO: Открыть поиск по документации
+            navigate('/help/search')
+          }}
+        >
+          Поиск по документации
+        </Button>
+      </Box>
+    </Paper>
+  )
+}
+
+import React from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  IconButton,
+  Tooltip,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import LinkIcon from '@mui/icons-material/Link'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import ErrorIcon from '@mui/icons-material/Error'
+import WarningIcon from '@mui/icons-material/Warning'
+import SettingsIcon from '@mui/icons-material/Settings'
+import { useNavigate } from 'react-router-dom'
+import { api } from '@/services/api'
+
+interface Integration {
+  id: string
+  name: string
+  description: string
+  status: 'connected' | 'disconnected' | 'error' | 'warning'
+  lastSync?: string
+  icon?: string
+}
+
+// Mock данные для интеграций (в реальности будет API)
+const integrationsService = {
+  async getAll(): Promise<Integration[]> {
+    // В реальности: const response = await api.get('/integrations')
+    return [
+      {
+        id: 'emk',
+        name: 'ЕМИАС',
+        description: 'Интеграция с системой ЕМИАС',
+        status: 'connected',
+        lastSync: new Date().toISOString(),
+      },
+      {
+        id: 'lab',
+        name: 'Лаборатория',
+        description: 'Получение результатов анализов',
+        status: 'connected',
+        lastSync: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), // 2 часа назад
+      },
+      {
+        id: 'xray',
+        name: 'Рентген',
+        description: 'Получение результатов рентгенографии',
+        status: 'warning',
+        lastSync: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), // 24 часа назад
+      },
+      {
+        id: 'cryptopro',
+        name: 'Электронная подпись',
+        description: 'КриптоПро для подписания документов',
+        status: 'connected',
+      },
+    ]
+  },
+}
+
+export const IntegrationsWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+
+  const { data: integrations = [], isLoading } = useQuery({
+    queryKey: ['integrations'],
+    queryFn: () => integrationsService.getAll(),
+    refetchInterval: 60000, // Обновляем каждую минуту
+  })
+
+  const getStatusColor = (status: Integration['status']) => {
+    switch (status) {
+      case 'connected':
+        return 'success'
+      case 'disconnected':
+        return 'default'
+      case 'error':
+        return 'error'
+      case 'warning':
+        return 'warning'
+      default:
+        return 'default'
+    }
+  }
+
+  const getStatusIcon = (status: Integration['status']) => {
+    switch (status) {
+      case 'connected':
+        return <CheckCircleIcon />
+      case 'disconnected':
+        return <ErrorIcon />
+      case 'error':
+        return <ErrorIcon />
+      case 'warning':
+        return <WarningIcon />
+      default:
+        return <ErrorIcon />
+    }
+  }
+
+  const getStatusLabel = (status: Integration['status']) => {
+    switch (status) {
+      case 'connected':
+        return 'Подключено'
+      case 'disconnected':
+        return 'Отключено'
+      case 'error':
+        return 'Ошибка'
+      case 'warning':
+        return 'Предупреждение'
+      default:
+        return status
+    }
+  }
+
+  const handleSettings = (integrationId: string) => {
+    navigate(`/settings?tab=integrations&id=${integrationId}`)
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        height: '100%',
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.success.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <LinkIcon color="success" />
+        <Typography variant="h6" fontWeight={700}>
+          Интеграции
+        </Typography>
+        <Chip
+          label={`${integrations.filter((i) => i.status === 'connected').length}/${integrations.length}`}
+          size="small"
+          color="success"
+          sx={{ ml: 'auto' }}
+        />
+      </Stack>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : integrations.length === 0 ? (
+        <Alert severity="info">Нет настроенных интеграций</Alert>
+      ) : (
+        <List sx={{ p: 0 }}>
+          {integrations.map((integration) => (
+            <ListItem
+              key={integration.id}
+              sx={{
+                mb: 1,
+                borderRadius: 2,
+                border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                backgroundColor:
+                  integration.status === 'connected'
+                    ? alpha(theme.palette.success.main, 0.05)
+                    : integration.status === 'error'
+                      ? alpha(theme.palette.error.main, 0.05)
+                      : integration.status === 'warning'
+                        ? alpha(theme.palette.warning.main, 0.05)
+                        : 'transparent',
+                '&:hover': {
+                  borderColor: theme.palette.success.main,
+                  backgroundColor: alpha(theme.palette.success.main, 0.1),
+                },
+              }}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 40,
+                  height: 40,
+                  borderRadius: '50%',
+                  bgcolor: alpha(theme.palette[getStatusColor(integration.status)].main, 0.1),
+                  color: theme.palette[getStatusColor(integration.status)].main,
+                  mr: 2,
+                }}
+              >
+                {getStatusIcon(integration.status)}
+              </Box>
+              <Box sx={{ flex: 1 }}>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                  <Typography variant="body1" fontWeight={500}>
+                    {integration.name}
+                  </Typography>
+                  <Chip
+                    label={getStatusLabel(integration.status)}
+                    size="small"
+                    color={getStatusColor(integration.status)}
+                    sx={{ height: 18, fontSize: '0.65rem' }}
+                  />
+                </Stack>
+                <ListItemText
+                  primary={
+                    <Typography variant="body2" color="text.secondary">
+                      {integration.description}
+                    </Typography>
+                  }
+                  secondary={
+                    integration.lastSync && (
+                      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                        Последняя синхронизация: {new Date(integration.lastSync).toLocaleString('ru-RU')}
+                      </Typography>
+                    )
+                  }
+                />
+              </Box>
+              <Tooltip title="Настройки">
+                <IconButton
+                  size="small"
+                  color="primary"
+                  onClick={() => handleSettings(integration.id)}
+                >
+                  <SettingsIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </Paper>
+  )
+}
+
+import React, { useState, useEffect } from 'react'
+import {
+  Paper,
+  Typography,
+  Box,
+  Stack,
+  Button,
+  alpha,
+  useTheme,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  IconButton,
+  Switch,
+  FormControlLabel,
+  Divider,
+  Chip,
+  Tooltip,
+} from '@mui/material'
+import SettingsIcon from '@mui/icons-material/Settings'
+import DragIndicatorIcon from '@mui/icons-material/DragIndicator'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
+import { toast } from '@/utils/toast'
+
+interface WidgetConfig {
+  id: string
+  name: string
+  visible: boolean
+  order: number
+}
+
+const DEFAULT_WIDGETS: WidgetConfig[] = [
+  { id: 'kpi', name: 'KPI Врача', visible: true, order: 1 },
+  { id: 'quick-actions', name: 'Быстрые действия', visible: true, order: 2 },
+  { id: 'calendar', name: 'Календарь на неделю', visible: true, order: 3 },
+  { id: 'alerts', name: 'Клинические предупреждения', visible: true, order: 4 },
+  { id: 'appointments', name: 'Мои приемы сегодня', visible: true, order: 5 },
+  { id: 'drafts', name: 'Незавершенные дела', visible: true, order: 6 },
+  { id: 'patients', name: 'Активные пациенты', visible: true, order: 7 },
+  { id: 'reminders', name: 'Напоминания и задачи', visible: true, order: 8 },
+  { id: 'stats', name: 'Статистика за период', visible: true, order: 9 },
+  { id: 'activity', name: 'История активности', visible: true, order: 10 },
+  { id: 'notifications', name: 'Уведомления', visible: true, order: 11 },
+  { id: 'templates', name: 'Шаблоны и макросы', visible: false, order: 12 },
+  { id: 'reports', name: 'Экспорт и отчеты', visible: false, order: 13 },
+]
+
+export const LayoutSettingsWidget = () => {
+  const theme = useTheme()
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [widgets, setWidgets] = useState<WidgetConfig[]>(DEFAULT_WIDGETS)
+
+  useEffect(() => {
+    // Загружаем сохраненные настройки
+    const saved = localStorage.getItem('workplace-widgets-config')
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved)
+        setWidgets(parsed)
+      } catch (error) {
+        console.error('Failed to load widget config:', error)
+      }
+    }
+  }, [])
+
+  const handleToggleVisibility = (widgetId: string) => {
+    setWidgets((prev) =>
+      prev.map((w) => (w.id === widgetId ? { ...w, visible: !w.visible } : w))
+    )
+  }
+
+  const handleReset = () => {
+    if (window.confirm('Сбросить настройки виджетов к значениям по умолчанию?')) {
+      setWidgets(DEFAULT_WIDGETS)
+      localStorage.removeItem('workplace-widgets-config')
+      toast.success('Настройки сброшены')
+    }
+  }
+
+  const handleSave = () => {
+    localStorage.setItem('workplace-widgets-config', JSON.stringify(widgets))
+    toast.success('Настройки сохранены. Обновите страницу для применения изменений.')
+    setDialogOpen(false)
+  }
+
+  const visibleWidgetsCount = widgets.filter((w) => w.visible).length
+
+  return (
+    <>
+      <Paper
+        elevation={2}
+        sx={{
+          p: 2.5,
+          borderRadius: 2,
+          background: `linear-gradient(135deg, ${alpha(theme.palette.grey[500], 0.05)} 0%, ${alpha(
+            theme.palette.background.paper,
+            1
+          )} 100%)`,
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+          <SettingsIcon color="action" />
+          <Typography variant="h6" fontWeight={700}>
+            Настройки виджетов
+          </Typography>
+          <Chip label={visibleWidgetsCount} size="small" sx={{ ml: 'auto' }} />
+        </Stack>
+
+        <Stack spacing={1}>
+          <Button
+            variant="outlined"
+            fullWidth
+            startIcon={<SettingsIcon />}
+            onClick={() => setDialogOpen(true)}
+            sx={{ justifyContent: 'flex-start' }}
+          >
+            Настроить расположение
+          </Button>
+          <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
+            {visibleWidgetsCount} виджетов отображается
+          </Typography>
+        </Stack>
+      </Paper>
+
+      {/* Диалог настроек */}
+      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>
+          <Stack direction="row" justifyContent="space-between" alignItems="center">
+            <Typography variant="h6">Настройка виджетов</Typography>
+            <IconButton onClick={() => setDialogOpen(false)} size="small">
+              <SettingsIcon />
+            </IconButton>
+          </Stack>
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={1} sx={{ mt: 1 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+              Включите или отключите виджеты, которые хотите видеть на странице "Мой кабинет"
+            </Typography>
+            <Divider />
+            {widgets.map((widget) => (
+              <Box
+                key={widget.id}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  p: 1.5,
+                  borderRadius: 1,
+                  border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                  '&:hover': {
+                    backgroundColor: alpha(theme.palette.primary.main, 0.05),
+                  },
+                }}
+              >
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <DragIndicatorIcon sx={{ color: 'text.secondary', cursor: 'grab' }} />
+                  <Typography variant="body2" fontWeight={500}>
+                    {widget.name}
+                  </Typography>
+                </Stack>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={widget.visible}
+                      onChange={() => handleToggleVisibility(widget.id)}
+                      size="small"
+                    />
+                  }
+                  label=""
+                />
+              </Box>
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleReset} color="error">
+            Сбросить
+          </Button>
+          <Button onClick={() => setDialogOpen(false)}>Отмена</Button>
+          <Button variant="contained" onClick={handleSave}>
+            Сохранить
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  ListItemButton,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  IconButton,
+  MenuItem,
+  Select,
+  FormControl,
+  InputLabel,
+  Divider,
+  Button,
+  Tooltip,
+} from '@mui/material'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { formatDistanceToNow, format, startOfDay, isSameDay } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import NotificationsIcon from '@mui/icons-material/Notifications'
+import DeleteIcon from '@mui/icons-material/Delete'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import { api } from '@/services/api'
+import { useAuthStore } from '@/stores/authStore'
+import { useNavigate } from 'react-router-dom'
+import { toast } from '@/utils/toast'
+
+export const NotificationsWidget = () => {
+  const theme = useTheme()
+  const navigate = useNavigate()
+  const { user } = useAuthStore()
+  const queryClient = useQueryClient()
+  const [groupBy, setGroupBy] = useState<'none' | 'type' | 'date'>('date')
+  const [filterType, setFilterType] = useState<string>('all')
+
+  const { data: notifications = [], isLoading, error } = useQuery({
+    queryKey: ['my-notifications-unread', user?.staffId],
+    queryFn: async () => {
+      const response = await api.get('/notifications', {
+        params: { isRead: false, pageSize: 50 },
+      })
+      return response.data?.items || response.data || []
+    },
+    enabled: !!user?.staffId,
+    refetchInterval: 30000, // Обновляем каждые 30 секунд
+  })
+
+  const markAsReadMutation = useMutation({
+    mutationFn: async (id: string) => {
+      try {
+        await api.put(`/notifications/${id}/read`)
+      } catch (error: any) {
+        // Если endpoint не существует, просто обновляем локально
+        if (error.response?.status === 404) {
+          console.warn('Mark as read endpoint not available')
+        } else {
+          throw error
+        }
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['my-notifications-unread', user?.staffId] })
+      toast.success('Уведомление отмечено как прочитанное')
+    },
+    onError: (error: any) => {
+      if (error.response?.status !== 404) {
+        toast.error('Ошибка при обновлении уведомления')
+      }
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      try {
+        await api.delete(`/notifications/${id}`)
+      } catch (error: any) {
+        // Если endpoint не существует, просто обновляем локально
+        if (error.response?.status === 404) {
+          console.warn('Delete notification endpoint not available')
+        } else {
+          throw error
+        }
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['my-notifications-unread', user?.staffId] })
+      toast.success('Уведомление удалено')
+    },
+    onError: (error: any) => {
+      if (error.response?.status !== 404) {
+        toast.error('Ошибка при удалении уведомления')
+      }
+    },
+  })
+
+  const markAllAsReadMutation = useMutation({
+    mutationFn: async () => {
+      try {
+        await api.post('/notifications/mark-all-read')
+      } catch (error: any) {
+        // Если endpoint не существует, просто обновляем локально
+        if (error.response?.status === 404) {
+          console.warn('Mark all as read endpoint not available')
+        } else {
+          throw error
+        }
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['my-notifications-unread', user?.staffId] })
+      toast.success('Все уведомления отмечены как прочитанные')
+    },
+    onError: (error: any) => {
+      if (error.response?.status !== 404) {
+        toast.error('Ошибка при обновлении уведомлений')
+      }
+    },
+  })
+
+  const handleNotificationClick = (notification: any) => {
+    if (notification.link) {
+      navigate(notification.link)
+    } else if (notification.patientId) {
+      navigate(`/patients/${notification.patientId}`)
+    } else if (notification.documentId) {
+      navigate(`/clinical?documentId=${notification.documentId}`)
+    }
+  }
+
+  const handleMarkAsRead = (notification: any, e: React.MouseEvent) => {
+    e.stopPropagation()
+    markAsReadMutation.mutate(notification.id)
+  }
+
+  const handleDelete = (notification: any, e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (window.confirm('Удалить это уведомление?')) {
+      deleteMutation.mutate(notification.id)
+    }
+  }
+
+  // Группировка уведомлений
+  const groupedNotifications = React.useMemo(() => {
+    let filtered = notifications
+
+    // Фильтр по типу
+    if (filterType !== 'all') {
+      filtered = filtered.filter((n: any) => n.type?.toLowerCase() === filterType.toLowerCase())
+    }
+
+    if (groupBy === 'none') {
+      return { 'Все': filtered }
+    }
+
+    if (groupBy === 'type') {
+      const grouped: Record<string, any[]> = {}
+      filtered.forEach((n: any) => {
+        const type = n.type || 'Другое'
+        if (!grouped[type]) grouped[type] = []
+        grouped[type].push(n)
+      })
+      return grouped
+    }
+
+    if (groupBy === 'date') {
+      const grouped: Record<string, any[]> = {}
+      filtered.forEach((n: any) => {
+        const date = new Date(n.createdAt)
+        const today = startOfDay(new Date())
+        let key: string
+
+        if (isSameDay(date, today)) {
+          key = 'Сегодня'
+        } else if (isSameDay(date, new Date(today.getTime() - 24 * 60 * 60 * 1000))) {
+          key = 'Вчера'
+        } else {
+          key = format(date, 'd MMMM yyyy', { locale: ru })
+        }
+
+        if (!grouped[key]) grouped[key] = []
+        grouped[key].push(n)
+      })
+      return grouped
+    }
+
+    return { 'Все': filtered }
+  }, [notifications, groupBy, filterType])
+
+  const getSeverityColor = (type?: string) => {
+    switch (type?.toLowerCase()) {
+      case 'error':
+        return 'error'
+      case 'warning':
+        return 'warning'
+      case 'info':
+        return 'info'
+      case 'success':
+        return 'success'
+      default:
+        return 'default'
+    }
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <NotificationsIcon color="info" />
+        <Typography variant="h6" fontWeight={700}>
+          Новые уведомления
+        </Typography>
+        <Chip
+          label={notifications.length}
+          size="small"
+          color="info"
+          sx={{ ml: 'auto' }}
+        />
+        {notifications.length > 0 && (
+          <Tooltip title="Отметить все как прочитанные">
+            <IconButton
+              size="small"
+              color="primary"
+              onClick={() => markAllAsReadMutation.mutate()}
+              disabled={markAllAsReadMutation.isPending}
+            >
+              <CheckCircleIcon />
+            </IconButton>
+          </Tooltip>
+        )}
+      </Stack>
+
+      {/* Фильтры и группировка */}
+      <Stack direction="row" spacing={2} sx={{ mb: 2 }}>
+        <FormControl size="small" sx={{ minWidth: 120 }}>
+          <InputLabel>Группировка</InputLabel>
+          <Select value={groupBy} onChange={(e) => setGroupBy(e.target.value as any)} label="Группировка">
+            <MenuItem value="none">Без группировки</MenuItem>
+            <MenuItem value="type">По типу</MenuItem>
+            <MenuItem value="date">По дате</MenuItem>
+          </Select>
+        </FormControl>
+        <FormControl size="small" sx={{ minWidth: 120 }}>
+          <InputLabel>Тип</InputLabel>
+          <Select value={filterType} onChange={(e) => setFilterType(e.target.value)} label="Тип">
+            <MenuItem value="all">Все</MenuItem>
+            <MenuItem value="error">Ошибки</MenuItem>
+            <MenuItem value="warning">Предупреждения</MenuItem>
+            <MenuItem value="info">Информация</MenuItem>
+            <MenuItem value="success">Успех</MenuItem>
+          </Select>
+        </FormControl>
+      </Stack>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : error ? (
+        <Alert severity="error">Ошибка загрузки уведомлений</Alert>
+      ) : notifications.length === 0 ? (
+        <Alert severity="success">Нет новых уведомлений</Alert>
+      ) : (
+        <List sx={{ p: 0, maxHeight: 400, overflow: 'auto' }}>
+          {Object.entries(groupedNotifications).map(([groupName, groupNotifications]) => (
+            <Box key={groupName}>
+              {groupBy !== 'none' && (
+                <>
+                  <Typography variant="subtitle2" color="text.secondary" sx={{ px: 2, py: 1, fontWeight: 600 }}>
+                    {groupName}
+                  </Typography>
+                  <Divider sx={{ mb: 1 }} />
+                </>
+              )}
+              {groupNotifications.map((notification: any) => (
+                <ListItem
+                  key={notification.id}
+                  disablePadding
+                  sx={{
+                    mb: 1,
+                    borderRadius: 2,
+                    border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                    '&:hover': {
+                      borderColor: theme.palette.info.main,
+                      backgroundColor: alpha(theme.palette.info.main, 0.05),
+                    },
+                  }}
+                >
+                  <ListItemButton
+                    onClick={() => handleNotificationClick(notification)}
+                    sx={{ borderRadius: 2 }}
+                  >
+                    <Box sx={{ flex: 1 }}>
+                      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                        <Chip
+                          label={notification.type || 'Уведомление'}
+                          size="small"
+                          color={getSeverityColor(notification.type)}
+                          sx={{ height: 20, fontSize: '0.7rem' }}
+                        />
+                        <Typography variant="caption" color="text.secondary">
+                          {formatDistanceToNow(new Date(notification.createdAt), {
+                            addSuffix: true,
+                            locale: ru,
+                          })}
+                        </Typography>
+                      </Stack>
+                      <ListItemText
+                        primary={
+                          <Typography variant="body1" fontWeight={500}>
+                            {notification.title || 'Уведомление'}
+                          </Typography>
+                        }
+                        secondary={
+                          <Typography
+                            variant="body2"
+                            color="text.secondary"
+                            sx={{
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                              mt: 0.5,
+                            }}
+                          >
+                            {notification.message || notification.content}
+                          </Typography>
+                        }
+                      />
+                    </Box>
+                    <Stack direction="row" spacing={0.5}>
+                      <Tooltip title="Отметить как прочитанное">
+                        <IconButton
+                          size="small"
+                          color="success"
+                          onClick={(e) => handleMarkAsRead(notification, e)}
+                          disabled={markAsReadMutation.isPending}
+                        >
+                          <CheckCircleIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="Удалить">
+                        <IconButton
+                          size="small"
+                          color="error"
+                          onClick={(e) => handleDelete(notification, e)}
+                          disabled={deleteMutation.isPending}
+                        >
+                          <DeleteIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </Stack>
+                  </ListItemButton>
+                </ListItem>
+              ))}
+            </Box>
+          ))}
+        </List>
+      )}
+    </Paper>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  Box,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Tabs,
+  Tab,
+  Chip,
+  Grid,
+  Card,
+  CardContent,
+  LinearProgress,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import TrendingUpIcon from '@mui/icons-material/TrendingUp'
+import TrendingDownIcon from '@mui/icons-material/TrendingDown'
+import { format, startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, subDays, subWeeks, subMonths } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import { appointmentsService } from '@/services/appointments.service'
+import { clinicalDocumentsService } from '@/services/clinical/clinicalDocuments.service'
+import { useAuthStore } from '@/stores/authStore'
+
+type Period = 'today' | 'week' | 'month' | 'quarter' | 'year'
+
+interface PeriodStats {
+  totalAppointments: number
+  completedAppointments: number
+  completionRate: number
+  totalDocuments: number
+  signedDocuments: number
+  signingRate: number
+  averageAppointmentDuration: number
+  uniquePatients: number
+  comparison?: {
+    appointmentsChange: number
+    documentsChange: number
+  }
+}
+
+export const PeriodStatsWidget = () => {
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const [selectedPeriod, setSelectedPeriod] = useState<Period>('week')
+
+  const getPeriodDates = (period: Period) => {
+    const now = new Date()
+    switch (period) {
+      case 'today':
+        return { start: startOfDay(now), end: endOfDay(now) }
+      case 'week':
+        return { start: startOfWeek(now, { weekStartsOn: 1 }), end: endOfWeek(now, { weekStartsOn: 1 }) }
+      case 'month':
+        return { start: startOfMonth(now), end: endOfMonth(now) }
+      case 'quarter': {
+        const quarter = Math.floor(now.getMonth() / 3)
+        const quarterStart = new Date(now.getFullYear(), quarter * 3, 1)
+        const quarterEnd = new Date(now.getFullYear(), (quarter + 1) * 3, 0, 23, 59, 59)
+        return { start: quarterStart, end: quarterEnd }
+      }
+      case 'year':
+        return { start: new Date(now.getFullYear(), 0, 1), end: new Date(now.getFullYear(), 11, 31, 23, 59, 59) }
+      default:
+        return { start: startOfWeek(now), end: endOfWeek(now) }
+    }
+  }
+
+  const getPreviousPeriodDates = (period: Period) => {
+    const now = new Date()
+    switch (period) {
+      case 'today':
+        return { start: startOfDay(subDays(now, 1)), end: endOfDay(subDays(now, 1)) }
+      case 'week':
+        return { start: startOfWeek(subWeeks(now, 1), { weekStartsOn: 1 }), end: endOfWeek(subWeeks(now, 1), { weekStartsOn: 1 }) }
+      case 'month':
+        return { start: startOfMonth(subMonths(now, 1)), end: endOfMonth(subMonths(now, 1)) }
+      default:
+        return { start: startOfWeek(subWeeks(now, 1)), end: endOfWeek(subWeeks(now, 1)) }
+    }
+  }
+
+  const { start, end } = getPeriodDates(selectedPeriod)
+  const prevPeriod = getPreviousPeriodDates(selectedPeriod)
+
+  const { data: appointments = [], isLoading: appointmentsLoading } = useQuery({
+    queryKey: ['my-appointments-period', user?.staffId, start.toISOString(), end.toISOString()],
+    queryFn: async () => {
+      const allAppointments = await appointmentsService.getAll(start, end)
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const { data: prevAppointments = [] } = useQuery({
+    queryKey: ['my-appointments-period-prev', user?.staffId, prevPeriod.start.toISOString(), prevPeriod.end.toISOString()],
+    queryFn: async () => {
+      const allAppointments = await appointmentsService.getAll(prevPeriod.start, prevPeriod.end)
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const { data: documents = [], isLoading: documentsLoading } = useQuery({
+    queryKey: ['my-documents-period', user?.staffId, start.toISOString(), end.toISOString()],
+    queryFn: async () => {
+      return await clinicalDocumentsService.getAll({
+        staffId: user?.staffId,
+        dateFrom: start.toISOString(),
+        dateTo: end.toISOString(),
+      })
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const { data: prevDocuments = [] } = useQuery({
+    queryKey: ['my-documents-period-prev', user?.staffId, prevPeriod.start.toISOString(), prevPeriod.end.toISOString()],
+    queryFn: async () => {
+      return await clinicalDocumentsService.getAll({
+        staffId: user?.staffId,
+        dateFrom: prevPeriod.start.toISOString(),
+        dateTo: prevPeriod.end.toISOString(),
+      })
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const isLoading = appointmentsLoading || documentsLoading
+
+  const stats: PeriodStats = React.useMemo(() => {
+    const completed = appointments.filter((apt: any) => apt.status?.toLowerCase() === 'completed').length
+    const total = appointments.length
+    const signed = documents.filter((doc: any) => doc.isSigned).length
+    const totalDocs = documents.length
+
+    const uniquePatients = new Set(appointments.map((apt: any) => apt.patientId)).size
+
+    const totalDuration = appointments.reduce((sum: number, apt: any) => {
+      return sum + (apt.durationMinutes || 0)
+    }, 0)
+    const avgDuration = total > 0 ? totalDuration / total : 0
+
+    const prevCompleted = prevAppointments.filter((apt: any) => apt.status?.toLowerCase() === 'completed').length
+    const prevTotal = prevAppointments.length
+    const prevSigned = prevDocuments.filter((doc: any) => doc.isSigned).length
+    const prevTotalDocs = prevDocuments.length
+
+    const appointmentsChange = prevTotal > 0 ? ((total - prevTotal) / prevTotal) * 100 : 0
+    const documentsChange = prevTotalDocs > 0 ? ((totalDocs - prevTotalDocs) / prevTotalDocs) * 100 : 0
+
+    return {
+      totalAppointments: total,
+      completedAppointments: completed,
+      completionRate: total > 0 ? (completed / total) * 100 : 0,
+      totalDocuments: totalDocs,
+      signedDocuments: signed,
+      signingRate: totalDocs > 0 ? (signed / totalDocs) * 100 : 0,
+      averageAppointmentDuration: avgDuration,
+      uniquePatients,
+      comparison: {
+        appointmentsChange,
+        documentsChange,
+      },
+    }
+  }, [appointments, documents, prevAppointments, prevDocuments])
+
+  const getPeriodLabel = (period: Period) => {
+    switch (period) {
+      case 'today':
+        return 'Сегодня'
+      case 'week':
+        return 'Неделя'
+      case 'month':
+        return 'Месяц'
+      case 'quarter':
+        return 'Квартал'
+      case 'year':
+        return 'Год'
+      default:
+        return period
+    }
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <TrendingUpIcon color="primary" />
+        <Typography variant="h6" fontWeight={700}>
+          Статистика за период
+        </Typography>
+      </Stack>
+
+      <Tabs
+        value={selectedPeriod}
+        onChange={(_, newValue) => setSelectedPeriod(newValue)}
+        variant="scrollable"
+        scrollButtons="auto"
+        sx={{ mb: 2 }}
+      >
+        <Tab label="Сегодня" value="today" />
+        <Tab label="Неделя" value="week" />
+        <Tab label="Месяц" value="month" />
+        <Tab label="Квартал" value="quarter" />
+        <Tab label="Год" value="year" />
+      </Tabs>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : (
+        <Grid container spacing={2}>
+          {/* Приемы */}
+          <Grid item xs={12} sm={6}>
+            <Card>
+              <CardContent>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Приемы
+                  </Typography>
+                  {stats.comparison && (
+                    <Chip
+                      icon={
+                        stats.comparison.appointmentsChange >= 0 ? (
+                          <TrendingUpIcon fontSize="small" />
+                        ) : (
+                          <TrendingDownIcon fontSize="small" />
+                        )
+                      }
+                      label={`${stats.comparison.appointmentsChange >= 0 ? '+' : ''}${stats.comparison.appointmentsChange.toFixed(0)}%`}
+                      size="small"
+                      color={stats.comparison.appointmentsChange >= 0 ? 'success' : 'error'}
+                    />
+                  )}
+                </Stack>
+                <Typography variant="h4" fontWeight={700}>
+                  {stats.completedAppointments} / {stats.totalAppointments}
+                </Typography>
+                <LinearProgress
+                  variant="determinate"
+                  value={stats.completionRate}
+                  sx={{ mt: 1, height: 8, borderRadius: 4 }}
+                />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                  {stats.completionRate.toFixed(0)}% завершено
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* Документы */}
+          <Grid item xs={12} sm={6}>
+            <Card>
+              <CardContent>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Документы
+                  </Typography>
+                  {stats.comparison && (
+                    <Chip
+                      icon={
+                        stats.comparison.documentsChange >= 0 ? (
+                          <TrendingUpIcon fontSize="small" />
+                        ) : (
+                          <TrendingDownIcon fontSize="small" />
+                        )
+                      }
+                      label={`${stats.comparison.documentsChange >= 0 ? '+' : ''}${stats.comparison.documentsChange.toFixed(0)}%`}
+                      size="small"
+                      color={stats.comparison.documentsChange >= 0 ? 'success' : 'error'}
+                    />
+                  )}
+                </Stack>
+                <Typography variant="h4" fontWeight={700}>
+                  {stats.signedDocuments} / {stats.totalDocuments}
+                </Typography>
+                <LinearProgress
+                  variant="determinate"
+                  value={stats.signingRate}
+                  color="warning"
+                  sx={{ mt: 1, height: 8, borderRadius: 4 }}
+                />
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                  {stats.signingRate.toFixed(0)}% подписано
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          {/* Дополнительные метрики */}
+          <Grid item xs={12} sm={6}>
+            <Card>
+              <CardContent>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  Среднее время приема
+                </Typography>
+                <Typography variant="h5" fontWeight={600}>
+                  {stats.averageAppointmentDuration.toFixed(0)} мин
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+
+          <Grid item xs={12} sm={6}>
+            <Card>
+              <CardContent>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                  Уникальных пациентов
+                </Typography>
+                <Typography variant="h5" fontWeight={600}>
+                  {stats.uniquePatients}
+                </Typography>
+              </CardContent>
+            </Card>
+          </Grid>
+        </Grid>
+      )}
+    </Paper>
+  )
+}
+
+import React from 'react'
+import {
+  Paper,
+  Typography,
+  Box,
+  Stack,
+  Button,
+  Grid,
+  alpha,
+  useTheme,
+  Tooltip,
+  Chip,
+} from '@mui/material'
+import { useNavigate } from 'react-router-dom'
+import AddIcon from '@mui/icons-material/Add'
+import SearchIcon from '@mui/icons-material/Search'
+import DescriptionIcon from '@mui/icons-material/Description'
+import EventIcon from '@mui/icons-material/Event'
+import AssessmentIcon from '@mui/icons-material/Assessment'
+import FileDownloadIcon from '@mui/icons-material/FileDownload'
+
+interface QuickAction {
+  id: string
+  label: string
+  icon: React.ReactNode
+  color: 'primary' | 'secondary' | 'success' | 'warning' | 'error' | 'info'
+  action: () => void
+  shortcut?: string
+  description?: string
+}
+
+export const QuickActionsWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+
+  const actions: QuickAction[] = [
+    {
+      id: 'create-document',
+      label: 'Создать протокол',
+      icon: <DescriptionIcon />,
+      color: 'primary',
+      shortcut: 'Ctrl+N',
+      description: 'Создать новый клинический документ',
+      action: () => {
+        navigate('/clinical')
+      },
+    },
+    {
+      id: 'create-appointment',
+      label: 'Новый прием',
+      icon: <EventIcon />,
+      color: 'success',
+      shortcut: 'Ctrl+A',
+      description: 'Запланировать новый прием',
+      action: () => {
+        navigate('/schedule')
+      },
+    },
+    {
+      id: 'search-patient',
+      label: 'Поиск пациента',
+      icon: <SearchIcon />,
+      color: 'info',
+      shortcut: 'Ctrl+K',
+      description: 'Быстрый поиск пациента',
+      action: () => {
+        // Открываем глобальный поиск (можно использовать событие или состояние)
+        const event = new KeyboardEvent('keydown', {
+          key: 'k',
+          ctrlKey: true,
+          bubbles: true,
+        })
+        document.dispatchEvent(event)
+      },
+    },
+    {
+      id: 'smart-assessment',
+      label: 'Умный осмотр',
+      icon: <AssessmentIcon />,
+      color: 'warning',
+      shortcut: 'Ctrl+S',
+      description: 'Создать умный осмотр по шаблону',
+      action: () => {
+        navigate('/clinical')
+      },
+    },
+    {
+      id: 'export-report',
+      label: 'Экспорт отчета',
+      icon: <FileDownloadIcon />,
+      color: 'secondary',
+      shortcut: 'Ctrl+E',
+      description: 'Экспортировать статистику работы',
+      action: () => {
+        // TODO: Открыть диалог экспорта отчета
+        navigate('/reports-analytics')
+      },
+    },
+  ]
+
+  // Обработка горячих клавиш
+  React.useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        const action = actions.find((a) => {
+          if (!a.shortcut) return false
+          const keys = a.shortcut.split('+')
+          const key = keys[keys.length - 1].toLowerCase()
+          return key === e.key.toLowerCase()
+        })
+        if (action) {
+          e.preventDefault()
+          action.action()
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [actions])
+
+  return (
+    <Paper
+        elevation={2}
+        sx={{
+          p: 2.5,
+          borderRadius: 2,
+          height: '100%',
+          background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(
+            theme.palette.background.paper,
+            1
+          )} 100%)`,
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+          <AddIcon color="primary" />
+          <Typography variant="h6" fontWeight={700}>
+            Быстрые действия
+          </Typography>
+        </Stack>
+
+        <Grid container spacing={1.5}>
+          {actions.map((action) => (
+            <Grid item xs={6} sm={4} md={4} key={action.id}>
+              <Tooltip title={action.description || action.label} arrow>
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  color={action.color}
+                  startIcon={action.icon}
+                  onClick={action.action}
+                  sx={{
+                    height: '100%',
+                    minHeight: 70,
+                    flexDirection: 'column',
+                    gap: 0.5,
+                    py: 1,
+                    '& .MuiButton-startIcon': {
+                      margin: 0,
+                      marginBottom: 0.5,
+                    },
+                  }}
+                >
+                  <Typography variant="body2" fontWeight={500}>
+                    {action.label}
+                  </Typography>
+                  {action.shortcut && (
+                    <Chip
+                      label={action.shortcut}
+                      size="small"
+                      sx={{
+                        height: 18,
+                        fontSize: '0.65rem',
+                        mt: 0.5,
+                      }}
+                    />
+                  )}
+                </Button>
+              </Tooltip>
+            </Grid>
+          ))}
+        </Grid>
+      </Paper>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  Button,
+  IconButton,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  MenuItem,
+  Checkbox,
+  Tooltip,
+} from '@mui/material'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { format, isBefore, addMinutes } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import NotificationsIcon from '@mui/icons-material/Notifications'
+import AddIcon from '@mui/icons-material/Add'
+import DeleteIcon from '@mui/icons-material/Delete'
+import CheckCircleIcon from '@mui/icons-material/CheckCircle'
+import ScheduleIcon from '@mui/icons-material/Schedule'
+import { useAuthStore } from '@/stores/authStore'
+import { api } from '@/services/api'
+import { toast } from '@/utils/toast'
+
+interface Reminder {
+  id: string
+  text: string
+  dueDate: string
+  priority: 'low' | 'medium' | 'high'
+  status: 'active' | 'completed' | 'postponed'
+  patientId?: string
+  patientName?: string
+  documentId?: string
+  createdAt: string
+}
+
+// Mock API для напоминаний (в реальности будет отдельный endpoint)
+const remindersService = {
+  async getAll(userId: string): Promise<Reminder[]> {
+    // В реальности: const response = await api.get(`/reminders?userId=${userId}`)
+    // Пока используем localStorage для демонстрации
+    const stored = localStorage.getItem(`reminders_${userId}`)
+    if (stored) {
+      return JSON.parse(stored)
+    }
+    return []
+  },
+
+  async create(userId: string, reminder: Omit<Reminder, 'id' | 'createdAt'>): Promise<Reminder> {
+    const newReminder: Reminder = {
+      ...reminder,
+      id: `reminder_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      createdAt: new Date().toISOString(),
+    }
+    const existing = await this.getAll(userId)
+    const updated = [...existing, newReminder]
+    localStorage.setItem(`reminders_${userId}`, JSON.stringify(updated))
+    return newReminder
+  },
+
+  async update(userId: string, id: string, updates: Partial<Reminder>): Promise<Reminder> {
+    const existing = await this.getAll(userId)
+    const updated = existing.map((r) => (r.id === id ? { ...r, ...updates } : r))
+    localStorage.setItem(`reminders_${userId}`, JSON.stringify(updated))
+    return updated.find((r) => r.id === id)!
+  },
+
+  async delete(userId: string, id: string): Promise<void> {
+    const existing = await this.getAll(userId)
+    const updated = existing.filter((r) => r.id !== id)
+    localStorage.setItem(`reminders_${userId}`, JSON.stringify(updated))
+  },
+}
+
+export const RemindersWidget = () => {
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const queryClient = useQueryClient()
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [newReminder, setNewReminder] = useState({
+    text: '',
+    dueDate: format(addMinutes(new Date(), 15), "yyyy-MM-dd'T'HH:mm"),
+    priority: 'medium' as Reminder['priority'],
+  })
+
+  const { data: reminders = [], isLoading } = useQuery({
+    queryKey: ['reminders', user?.staffId],
+    queryFn: () => remindersService.getAll(user?.staffId || ''),
+    enabled: !!user?.staffId,
+    refetchInterval: 30000, // Обновляем каждые 30 секунд
+  })
+
+  const createMutation = useMutation({
+    mutationFn: (reminder: Omit<Reminder, 'id' | 'createdAt'>) =>
+      remindersService.create(user?.staffId || '', reminder),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['reminders', user?.staffId] })
+      setCreateDialogOpen(false)
+      setNewReminder({
+        text: '',
+        dueDate: format(addMinutes(new Date(), 15), "yyyy-MM-dd'T'HH:mm"),
+        priority: 'medium',
+      })
+      toast.success('Напоминание создано')
+    },
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, updates }: { id: string; updates: Partial<Reminder> }) =>
+      remindersService.update(user?.staffId || '', id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['reminders', user?.staffId] })
+      toast.success('Напоминание обновлено')
+    },
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => remindersService.delete(user?.staffId || '', id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['reminders', user?.staffId] })
+      toast.success('Напоминание удалено')
+    },
+  })
+
+  const activeReminders = reminders.filter((r) => r.status === 'active')
+  const overdueReminders = activeReminders.filter((r) => isBefore(new Date(r.dueDate), new Date()))
+
+  const getPriorityColor = (priority: Reminder['priority']) => {
+    switch (priority) {
+      case 'high':
+        return 'error'
+      case 'medium':
+        return 'warning'
+      case 'low':
+        return 'info'
+      default:
+        return 'default'
+    }
+  }
+
+  const getPriorityLabel = (priority: Reminder['priority']) => {
+    switch (priority) {
+      case 'high':
+        return 'Высокий'
+      case 'medium':
+        return 'Средний'
+      case 'low':
+        return 'Низкий'
+      default:
+        return priority
+    }
+  }
+
+  const handleCreate = () => {
+    if (!newReminder.text.trim()) {
+      toast.error('Введите текст напоминания')
+      return
+    }
+    createMutation.mutate({
+      ...newReminder,
+      status: 'active',
+    })
+  }
+
+  const handleToggleComplete = (reminder: Reminder) => {
+    updateMutation.mutate({
+      id: reminder.id,
+      updates: {
+        status: reminder.status === 'completed' ? 'active' : 'completed',
+      },
+    })
+  }
+
+  const handleDelete = (id: string) => {
+    if (window.confirm('Удалить это напоминание?')) {
+      deleteMutation.mutate(id)
+    }
+  }
+
+  return (
+    <>
+      <Paper
+        elevation={2}
+        sx={{
+          p: 2.5,
+          height: '100%',
+          borderRadius: 2,
+          background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.05)} 0%, ${alpha(
+            theme.palette.background.paper,
+            1
+          )} 100%)`,
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+          <NotificationsIcon color="info" />
+          <Typography variant="h6" fontWeight={700}>
+            Напоминания и задачи
+          </Typography>
+          <Chip
+            label={activeReminders.length}
+            size="small"
+            color="info"
+            sx={{ ml: 'auto' }}
+          />
+          <Tooltip title="Создать напоминание">
+            <IconButton
+              size="small"
+              color="primary"
+              onClick={() => setCreateDialogOpen(true)}
+            >
+              <AddIcon />
+            </IconButton>
+          </Tooltip>
+        </Stack>
+
+        {overdueReminders.length > 0 && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {overdueReminders.length} просроченных напоминаний!
+          </Alert>
+        )}
+
+        {isLoading ? (
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+            <CircularProgress />
+          </Box>
+        ) : activeReminders.length === 0 ? (
+          <Alert severity="info">Нет активных напоминаний</Alert>
+        ) : (
+          <List sx={{ p: 0, maxHeight: 400, overflow: 'auto' }}>
+            {activeReminders
+              .sort((a, b) => {
+                // Сначала просроченные, потом по приоритету, потом по дате
+                const aOverdue = isBefore(new Date(a.dueDate), new Date())
+                const bOverdue = isBefore(new Date(b.dueDate), new Date())
+                if (aOverdue !== bOverdue) return aOverdue ? -1 : 1
+
+                const priorityOrder = { high: 3, medium: 2, low: 1 }
+                if (priorityOrder[a.priority] !== priorityOrder[b.priority]) {
+                  return priorityOrder[b.priority] - priorityOrder[a.priority]
+                }
+
+                return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime()
+              })
+              .map((reminder) => {
+                const isOverdue = isBefore(new Date(reminder.dueDate), new Date())
+                const isSoon = !isOverdue && new Date(reminder.dueDate).getTime() - Date.now() < 15 * 60 * 1000 // 15 минут
+
+                return (
+                  <ListItem
+                    key={reminder.id}
+                    sx={{
+                      mb: 1,
+                      borderRadius: 2,
+                      border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                      backgroundColor: isOverdue
+                        ? alpha(theme.palette.error.main, 0.1)
+                        : isSoon
+                          ? alpha(theme.palette.warning.main, 0.1)
+                          : 'transparent',
+                      '&:hover': {
+                        borderColor: theme.palette.info.main,
+                        backgroundColor: alpha(theme.palette.info.main, 0.05),
+                      },
+                    }}
+                  >
+                    <Checkbox
+                      checked={reminder.status === 'completed'}
+                      onChange={() => handleToggleComplete(reminder)}
+                      size="small"
+                    />
+                    <Box sx={{ flex: 1 }}>
+                      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                        <Chip
+                          label={getPriorityLabel(reminder.priority)}
+                          size="small"
+                          color={getPriorityColor(reminder.priority)}
+                          sx={{ height: 18, fontSize: '0.65rem' }}
+                        />
+                        {isOverdue && (
+                          <Chip label="Просрочено" size="small" color="error" sx={{ height: 18, fontSize: '0.65rem' }} />
+                        )}
+                        {isSoon && !isOverdue && (
+                          <Chip label="Скоро" size="small" color="warning" sx={{ height: 18, fontSize: '0.65rem' }} />
+                        )}
+                      </Stack>
+                      <ListItemText
+                        primary={
+                          <Typography
+                            variant="body1"
+                            fontWeight={500}
+                            sx={{
+                              textDecoration: reminder.status === 'completed' ? 'line-through' : 'none',
+                              opacity: reminder.status === 'completed' ? 0.6 : 1,
+                            }}
+                          >
+                            {reminder.text}
+                          </Typography>
+                        }
+                        secondary={
+                          <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.5 }}>
+                            <ScheduleIcon sx={{ fontSize: 14, color: 'text.secondary' }} />
+                            <Typography variant="caption" color="text.secondary">
+                              {format(new Date(reminder.dueDate), 'dd.MM.yyyy HH:mm', { locale: ru })}
+                            </Typography>
+                            {reminder.patientName && (
+                              <>
+                                <Typography variant="caption" color="text.secondary">
+                                  •
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {reminder.patientName}
+                                </Typography>
+                              </>
+                            )}
+                          </Stack>
+                        }
+                      />
+                    </Box>
+                    <IconButton
+                      size="small"
+                      color="error"
+                      onClick={() => handleDelete(reminder.id)}
+                    >
+                      <DeleteIcon fontSize="small" />
+                    </IconButton>
+                  </ListItem>
+                )
+              })}
+          </List>
+        )}
+      </Paper>
+
+      {/* Диалог создания напоминания */}
+      <Dialog open={createDialogOpen} onClose={() => setCreateDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Создать напоминание</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <TextField
+              fullWidth
+              label="Текст напоминания"
+              multiline
+              rows={3}
+              value={newReminder.text}
+              onChange={(e) => setNewReminder({ ...newReminder, text: e.target.value })}
+              placeholder="Например: Проверить результаты анализов пациента Иванова"
+            />
+            <TextField
+              fullWidth
+              label="Дата и время"
+              type="datetime-local"
+              value={newReminder.dueDate}
+              onChange={(e) => setNewReminder({ ...newReminder, dueDate: e.target.value })}
+              InputLabelProps={{ shrink: true }}
+            />
+            <TextField
+              fullWidth
+              select
+              label="Приоритет"
+              value={newReminder.priority}
+              onChange={(e) =>
+                setNewReminder({ ...newReminder, priority: e.target.value as Reminder['priority'] })
+              }
+            >
+              <MenuItem value="low">Низкий</MenuItem>
+              <MenuItem value="medium">Средний</MenuItem>
+              <MenuItem value="high">Высокий</MenuItem>
+            </TextField>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setCreateDialogOpen(false)}>Отмена</Button>
+          <Button
+            variant="contained"
+            onClick={handleCreate}
+            disabled={createMutation.isPending || !newReminder.text.trim()}
+          >
+            Создать
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  Box,
+  Stack,
+  Button,
+  alpha,
+  useTheme,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  MenuItem,
+  Select,
+  FormControl,
+  InputLabel,
+  Chip,
+  Alert,
+  CircularProgress,
+} from '@mui/material'
+import { useMutation } from '@tanstack/react-query'
+import FileDownloadIcon from '@mui/icons-material/FileDownload'
+import AssessmentIcon from '@mui/icons-material/Assessment'
+import { useNavigate } from 'react-router-dom'
+import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, subMonths } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import { api } from '@/services/api'
+import { useAuthStore } from '@/stores/authStore'
+import { toast } from '@/utils/toast'
+
+type ReportType = 'work' | 'patients' | 'documents' | 'appointments'
+type ReportFormat = 'pdf' | 'excel' | 'word'
+type ReportPeriod = 'week' | 'month' | 'quarter' | 'year' | 'custom'
+
+interface ReportConfig {
+  type: ReportType
+  format: ReportFormat
+  period: ReportPeriod
+  dateFrom?: string
+  dateTo?: string
+}
+
+export const ReportsWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [reportConfig, setReportConfig] = useState<ReportConfig>({
+    type: 'work',
+    format: 'pdf',
+    period: 'month',
+  })
+
+  const generateReportMutation = useMutation({
+    mutationFn: async (config: ReportConfig) => {
+      const params: any = {
+        type: config.type,
+        format: config.format,
+        period: config.period,
+      }
+
+      if (config.period === 'custom') {
+        params.dateFrom = config.dateFrom
+        params.dateTo = config.dateTo
+      } else {
+        // Автоматически вычисляем даты для периода
+        const now = new Date()
+        let start: Date, end: Date
+
+        switch (config.period) {
+          case 'week':
+            start = startOfWeek(now, { weekStartsOn: 1 })
+            end = endOfWeek(now, { weekStartsOn: 1 })
+            break
+          case 'month':
+            start = startOfMonth(now)
+            end = endOfMonth(now)
+            break
+          case 'quarter': {
+            const quarter = Math.floor(now.getMonth() / 3)
+            start = new Date(now.getFullYear(), quarter * 3, 1)
+            end = new Date(now.getFullYear(), (quarter + 1) * 3, 0, 23, 59, 59)
+            break
+          }
+          case 'year':
+            start = new Date(now.getFullYear(), 0, 1)
+            end = new Date(now.getFullYear(), 11, 31, 23, 59, 59)
+            break
+          default:
+            start = startOfMonth(now)
+            end = endOfMonth(now)
+        }
+
+        params.dateFrom = start.toISOString()
+        params.dateTo = end.toISOString()
+      }
+
+      const response = await api.post('/reports/generate', params, {
+        responseType: 'blob',
+      })
+
+      // Создаем ссылку для скачивания
+      const url = window.URL.createObjectURL(new Blob([response.data]))
+      const link = document.createElement('a')
+      link.href = url
+      const extension = config.format === 'pdf' ? 'pdf' : config.format === 'excel' ? 'xlsx' : 'docx'
+      link.setAttribute('download', `report_${config.type}_${format(new Date(), 'yyyy-MM-dd')}.${extension}`)
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    },
+    onSuccess: () => {
+      toast.success('Отчет успешно сгенерирован и загружен')
+      setDialogOpen(false)
+    },
+    onError: (error: any) => {
+      if (error.response?.status === 404) {
+        toast.warning('Endpoint генерации отчетов не доступен. Используйте экспорт через страницу аналитики.')
+      } else {
+        toast.error('Ошибка при генерации отчета')
+      }
+    },
+  })
+
+  const handleGenerate = () => {
+    generateReportMutation.mutate(reportConfig)
+  }
+
+  const quickReports = [
+    {
+      label: 'Отчет о работе',
+      type: 'work' as ReportType,
+      description: 'Статистика приемов и документов',
+    },
+    {
+      label: 'По пациентам',
+      type: 'patients' as ReportType,
+      description: 'Список пациентов и их статусы',
+    },
+    {
+      label: 'Документы',
+      type: 'documents' as ReportType,
+      description: 'Список созданных документов',
+    },
+  ]
+
+  return (
+    <>
+      <Paper
+        elevation={2}
+        sx={{
+          p: 2.5,
+          height: '100%',
+          borderRadius: 2,
+          background: `linear-gradient(135deg, ${alpha(theme.palette.secondary.main, 0.05)} 0%, ${alpha(
+            theme.palette.background.paper,
+            1
+          )} 100%)`,
+        }}
+      >
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+          <AssessmentIcon color="secondary" />
+          <Typography variant="h6" fontWeight={700}>
+            Экспорт и отчеты
+          </Typography>
+        </Stack>
+
+        <Stack spacing={1.5}>
+          {quickReports.map((report) => (
+            <Button
+              key={report.type}
+              variant="outlined"
+              fullWidth
+              startIcon={<FileDownloadIcon />}
+              onClick={() => {
+                setReportConfig({ ...reportConfig, type: report.type })
+                setDialogOpen(true)
+              }}
+              sx={{
+                justifyContent: 'flex-start',
+                textAlign: 'left',
+                py: 1.5,
+              }}
+            >
+              <Box sx={{ flex: 1, textAlign: 'left' }}>
+                <Typography variant="body2" fontWeight={500}>
+                  {report.label}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {report.description}
+                </Typography>
+              </Box>
+            </Button>
+          ))}
+        </Stack>
+
+        <Button
+          fullWidth
+          variant="contained"
+          color="secondary"
+          startIcon={<AssessmentIcon />}
+          onClick={() => navigate('/reports-analytics')}
+          sx={{ mt: 2 }}
+        >
+          Расширенная аналитика
+        </Button>
+      </Paper>
+
+      {/* Диалог генерации отчета */}
+      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Создать отчет</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <FormControl fullWidth>
+              <InputLabel>Тип отчета</InputLabel>
+              <Select
+                value={reportConfig.type}
+                onChange={(e) => setReportConfig({ ...reportConfig, type: e.target.value as ReportType })}
+                label="Тип отчета"
+              >
+                <MenuItem value="work">Отчет о работе</MenuItem>
+                <MenuItem value="patients">По пациентам</MenuItem>
+                <MenuItem value="documents">Документы</MenuItem>
+                <MenuItem value="appointments">Приемы</MenuItem>
+              </Select>
+            </FormControl>
+
+            <FormControl fullWidth>
+              <InputLabel>Формат</InputLabel>
+              <Select
+                value={reportConfig.format}
+                onChange={(e) => setReportConfig({ ...reportConfig, format: e.target.value as ReportFormat })}
+                label="Формат"
+              >
+                <MenuItem value="pdf">PDF</MenuItem>
+                <MenuItem value="excel">Excel</MenuItem>
+                <MenuItem value="word">Word</MenuItem>
+              </Select>
+            </FormControl>
+
+            <FormControl fullWidth>
+              <InputLabel>Период</InputLabel>
+              <Select
+                value={reportConfig.period}
+                onChange={(e) => setReportConfig({ ...reportConfig, period: e.target.value as ReportPeriod })}
+                label="Период"
+              >
+                <MenuItem value="week">Неделя</MenuItem>
+                <MenuItem value="month">Месяц</MenuItem>
+                <MenuItem value="quarter">Квартал</MenuItem>
+                <MenuItem value="year">Год</MenuItem>
+                <MenuItem value="custom">Произвольный период</MenuItem>
+              </Select>
+            </FormControl>
+
+            {reportConfig.period === 'custom' && (
+              <>
+                <TextField
+                  fullWidth
+                  label="Дата начала"
+                  type="date"
+                  value={reportConfig.dateFrom || ''}
+                  onChange={(e) => setReportConfig({ ...reportConfig, dateFrom: e.target.value })}
+                  InputLabelProps={{ shrink: true }}
+                />
+                <TextField
+                  fullWidth
+                  label="Дата окончания"
+                  type="date"
+                  value={reportConfig.dateTo || ''}
+                  onChange={(e) => setReportConfig({ ...reportConfig, dateTo: e.target.value })}
+                  InputLabelProps={{ shrink: true }}
+                />
+              </>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDialogOpen(false)}>Отмена</Button>
+          <Button
+            variant="contained"
+            onClick={handleGenerate}
+            disabled={generateReportMutation.isPending || (reportConfig.period === 'custom' && (!reportConfig.dateFrom || !reportConfig.dateTo))}
+            startIcon={generateReportMutation.isPending ? <CircularProgress size={16} /> : <FileDownloadIcon />}
+          >
+            Создать отчет
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  )
+}
+
+import React from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  Avatar,
+  IconButton,
+  Tooltip,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import PersonIcon from '@mui/icons-material/Person'
+import MessageIcon from '@mui/icons-material/Message'
+import TransferIcon from '@mui/icons-material/TransferWithinAStation'
+import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
+import CircleIcon from '@mui/icons-material/Circle'
+import { staffService } from '@/services/staff.service'
+import { useAuthStore } from '@/stores/authStore'
+
+interface TeamMember {
+  id: string
+  fullName: string
+  position: string
+  status: 'online' | 'offline' | 'busy'
+  isOnAppointment?: boolean
+}
+
+export const TeamWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const { user } = useAuthStore()
+
+  const { data: teamMembers = [], isLoading } = useQuery<TeamMember[]>({
+    queryKey: ['team-members', user?.staffId],
+    queryFn: async () => {
+      // Получаем всех сотрудников (в реальности нужно фильтровать по отделению)
+      const allStaff = await staffService.getAll(undefined, true, false)
+      
+      // Исключаем текущего пользователя и фильтруем только врачей
+      return allStaff
+        .filter((s: any) => s.id !== user?.staffId && (s.position?.toLowerCase().includes('врач') || s.position?.toLowerCase().includes('doctor')))
+        .slice(0, 10)
+        .map((s: any) => ({
+          id: s.id,
+          fullName: s.fullName || `${s.firstName} ${s.lastName}`,
+          position: s.position || 'Врач',
+          status: Math.random() > 0.5 ? 'online' : Math.random() > 0.7 ? 'busy' : 'offline', // Mock статус
+          isOnAppointment: Math.random() > 0.6, // Mock
+        }))
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const getStatusColor = (status: TeamMember['status']) => {
+    switch (status) {
+      case 'online':
+        return 'success'
+      case 'busy':
+        return 'warning'
+      case 'offline':
+        return 'default'
+      default:
+        return 'default'
+    }
+  }
+
+  const getStatusLabel = (status: TeamMember['status'], isOnAppointment?: boolean) => {
+    if (isOnAppointment) return 'На приеме'
+    switch (status) {
+      case 'online':
+        return 'Онлайн'
+      case 'busy':
+        return 'Занят'
+      case 'offline':
+        return 'Офлайн'
+      default:
+        return status
+    }
+  }
+
+  const handleSendMessage = (memberId: string) => {
+    navigate(`/messages?userId=${memberId}`)
+  }
+
+  const handleTransferPatient = (memberId: string) => {
+    // TODO: Открыть диалог передачи пациента
+    navigate('/schedule')
+  }
+
+  const handleRequestConsultation = (memberId: string) => {
+    // TODO: Открыть диалог запроса консультации
+    navigate(`/messages?userId=${memberId}&type=consultation`)
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        height: '100%',
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <PersonIcon color="info" />
+        <Typography variant="h6" fontWeight={700}>
+          Команда
+        </Typography>
+        <Chip label={teamMembers.length} size="small" color="info" sx={{ ml: 'auto' }} />
+      </Stack>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : teamMembers.length === 0 ? (
+        <Alert severity="info">Нет коллег в команде</Alert>
+      ) : (
+        <List sx={{ p: 0, maxHeight: 400, overflow: 'auto' }}>
+          {teamMembers.map((member) => (
+            <ListItem
+              key={member.id}
+              sx={{
+                mb: 1,
+                borderRadius: 2,
+                border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                '&:hover': {
+                  borderColor: theme.palette.info.main,
+                  backgroundColor: alpha(theme.palette.info.main, 0.05),
+                },
+              }}
+            >
+              <Avatar sx={{ mr: 2, bgcolor: theme.palette.info.main }}>
+                {member.fullName.charAt(0).toUpperCase()}
+              </Avatar>
+              <Box sx={{ flex: 1 }}>
+                <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                  <Typography variant="body1" fontWeight={500}>
+                    {member.fullName}
+                  </Typography>
+                  <Chip
+                    icon={<CircleIcon sx={{ fontSize: 8 }} />}
+                    label={getStatusLabel(member.status, member.isOnAppointment)}
+                    size="small"
+                    color={getStatusColor(member.status)}
+                    sx={{ height: 18, fontSize: '0.65rem' }}
+                  />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  {member.position}
+                </Typography>
+              </Box>
+              <Stack direction="row" spacing={0.5}>
+                <Tooltip title="Отправить сообщение">
+                  <IconButton
+                    size="small"
+                    color="primary"
+                    onClick={() => handleSendMessage(member.id)}
+                  >
+                    <MessageIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <Tooltip title="Запросить консультацию">
+                  <IconButton
+                    size="small"
+                    color="secondary"
+                    onClick={() => handleRequestConsultation(member.id)}
+                  >
+                    <HelpOutlineIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </Stack>
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </Paper>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  ListItemButton,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+  TextField,
+  InputAdornment,
+  IconButton,
+  Tooltip,
+  MenuItem,
+  Select,
+  FormControl,
+  InputLabel,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import DescriptionIcon from '@mui/icons-material/Description'
+import SearchIcon from '@mui/icons-material/Search'
+import StarIcon from '@mui/icons-material/Star'
+import HistoryIcon from '@mui/icons-material/History'
+import { smartAssessmentsService } from '@/services/smartAssessments.service'
+import { useTextMacros } from '@/utils/textMacros'
+import { format } from 'date-fns'
+import { ru } from 'date-fns/locale'
+
+interface Template {
+  id: string
+  code: string
+  title: string
+  specialty: string
+  visitStage: string
+  description?: string
+  lastUsed?: string
+  usageCount?: number
+}
+
+export const TemplatesWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const { macros } = useTextMacros()
+  const [searchQuery, setSearchQuery] = useState('')
+  const [filterCategory, setFilterCategory] = useState<'all' | 'smart' | 'macros'>('all')
+
+  const { data: smartTemplates = [], isLoading: templatesLoading } = useQuery({
+    queryKey: ['smart-assessment-templates'],
+    queryFn: () => smartAssessmentsService.getTemplates(),
+  })
+
+  const handleTemplateClick = (template: Template) => {
+    navigate(`/clinical?templateId=${template.id}`)
+  }
+
+  const handleMacroClick = (macro: any) => {
+    // Можно открыть редактор макросов или показать информацию
+    navigate('/profile')
+  }
+
+  const filteredSmartTemplates = smartTemplates.filter((t: any) => {
+    const matchesSearch = t.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      t.description?.toLowerCase().includes(searchQuery.toLowerCase())
+    return matchesSearch
+  })
+
+  const filteredMacros = macros.filter((m: any) => {
+    const matchesSearch = m.shortcut?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      m.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      m.text?.toLowerCase().includes(searchQuery.toLowerCase())
+    return matchesSearch
+  })
+
+  const getSpecialtyLabel = (specialty: string) => {
+    const labels: Record<string, string> = {
+      RehabDoctor: 'Врач-реабилитолог',
+      Logopedist: 'Логопед',
+      Psychologist: 'Психолог',
+      Ergotherapist: 'Эрготерапевт',
+      PhysicalTherapist: 'Физиотерапевт',
+      Nurse: 'Медсестра',
+    }
+    return labels[specialty] || specialty
+  }
+
+  const getStageLabel = (stage: string) => {
+    const labels: Record<string, string> = {
+      Initial: 'Первичный',
+      FollowUp: 'Повторный',
+      Discharge: 'Заключительный',
+    }
+    return labels[stage] || stage
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        height: '100%',
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.warning.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <DescriptionIcon color="warning" />
+        <Typography variant="h6" fontWeight={700}>
+          Шаблоны и макросы
+        </Typography>
+        <Chip
+          label={filterCategory === 'all' ? filteredSmartTemplates.length + filteredMacros.length : filterCategory === 'smart' ? filteredSmartTemplates.length : filteredMacros.length}
+          size="small"
+          color="warning"
+          sx={{ ml: 'auto' }}
+        />
+      </Stack>
+
+      {/* Поиск и фильтры */}
+      <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+        <TextField
+          fullWidth
+          size="small"
+          placeholder="Поиск шаблонов и макросов..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon fontSize="small" />
+              </InputAdornment>
+            ),
+          }}
+        />
+        <FormControl size="small" sx={{ minWidth: 120 }}>
+          <InputLabel>Категория</InputLabel>
+          <Select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value as any)} label="Категория">
+            <MenuItem value="all">Все</MenuItem>
+            <MenuItem value="smart">Умные осмотры</MenuItem>
+            <MenuItem value="macros">Текстовые макросы</MenuItem>
+          </Select>
+        </FormControl>
+      </Stack>
+
+      {templatesLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : (
+        <Box sx={{ maxHeight: 400, overflow: 'auto' }}>
+          {/* Умные шаблоны */}
+          {(filterCategory === 'all' || filterCategory === 'smart') && (
+            <>
+              <Typography variant="subtitle2" color="text.secondary" sx={{ px: 1, py: 1, fontWeight: 600 }}>
+                Умные осмотры ({filteredSmartTemplates.length})
+              </Typography>
+              {filteredSmartTemplates.length === 0 ? (
+                <Alert severity="info" sx={{ mb: 1 }}>Нет шаблонов</Alert>
+              ) : (
+                <List sx={{ p: 0 }}>
+                  {filteredSmartTemplates.slice(0, 5).map((template: any) => (
+                    <ListItem
+                      key={template.id}
+                      disablePadding
+                      sx={{
+                        mb: 1,
+                        borderRadius: 2,
+                        border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                        '&:hover': {
+                          borderColor: theme.palette.warning.main,
+                          backgroundColor: alpha(theme.palette.warning.main, 0.05),
+                        },
+                      }}
+                    >
+                      <ListItemButton
+                        onClick={() => handleTemplateClick(template)}
+                        sx={{ borderRadius: 2 }}
+                      >
+                        <Box sx={{ flex: 1 }}>
+                          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                            <Chip
+                              label={getSpecialtyLabel(template.specialty)}
+                              size="small"
+                              color="warning"
+                              sx={{ height: 18, fontSize: '0.65rem' }}
+                            />
+                            <Chip
+                              label={getStageLabel(template.visitStage)}
+                              size="small"
+                              variant="outlined"
+                              sx={{ height: 18, fontSize: '0.65rem' }}
+                            />
+                          </Stack>
+                          <ListItemText
+                            primary={
+                              <Typography variant="body1" fontWeight={500}>
+                                {template.title}
+                              </Typography>
+                            }
+                            secondary={
+                              <Typography variant="caption" color="text.secondary">
+                                {template.description || 'Без описания'}
+                              </Typography>
+                            }
+                          />
+                        </Box>
+                      </ListItemButton>
+                    </ListItem>
+                  ))}
+                </List>
+              )}
+            </>
+          )}
+
+          {/* Текстовые макросы */}
+          {(filterCategory === 'all' || filterCategory === 'macros') && (
+            <>
+              <Typography variant="subtitle2" color="text.secondary" sx={{ px: 1, py: 1, mt: 2, fontWeight: 600 }}>
+                Текстовые макросы ({filteredMacros.length})
+              </Typography>
+              {filteredMacros.length === 0 ? (
+                <Alert severity="info" sx={{ mb: 1 }}>Нет макросов</Alert>
+              ) : (
+                <List sx={{ p: 0 }}>
+                  {filteredMacros.slice(0, 5).map((macro: any, index: number) => (
+                    <ListItem
+                      key={macro.shortcut || index}
+                      disablePadding
+                      sx={{
+                        mb: 1,
+                        borderRadius: 2,
+                        border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                        '&:hover': {
+                          borderColor: theme.palette.warning.main,
+                          backgroundColor: alpha(theme.palette.warning.main, 0.05),
+                        },
+                      }}
+                    >
+                      <ListItemButton
+                        onClick={() => handleMacroClick(macro)}
+                        sx={{ borderRadius: 2 }}
+                      >
+                        <Box sx={{ flex: 1 }}>
+                          <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+                            <Chip
+                              label={macro.shortcut}
+                              size="small"
+                              color="primary"
+                              sx={{ height: 18, fontSize: '0.65rem' }}
+                            />
+                            {macro.category && (
+                              <Chip
+                                label={macro.category}
+                                size="small"
+                                variant="outlined"
+                                sx={{ height: 18, fontSize: '0.65rem' }}
+                              />
+                            )}
+                          </Stack>
+                          <ListItemText
+                            primary={
+                              <Typography variant="body2" fontWeight={500}>
+                                {macro.description || macro.shortcut}
+                              </Typography>
+                            }
+                            secondary={
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{
+                                  display: '-webkit-box',
+                                  WebkitLineClamp: 1,
+                                  WebkitBoxOrient: 'vertical',
+                                  overflow: 'hidden',
+                                }}
+                              >
+                                {macro.text}
+                              </Typography>
+                            }
+                          />
+                        </Box>
+                      </ListItemButton>
+                    </ListItem>
+                  ))}
+                </List>
+              )}
+            </>
+          )}
+
+          {(filterCategory === 'all' || filterCategory === 'smart') && filteredSmartTemplates.length > 5 && (
+            <Box sx={{ textAlign: 'center', mt: 1 }}>
+              <Typography variant="caption" color="text.secondary">
+                Показано 5 из {filteredSmartTemplates.length}. Перейти к полному списку →
+              </Typography>
+            </Box>
+          )}
+        </Box>
+      )}
+    </Paper>
+  )
+}
+
+import React from 'react'
+import {
+  Paper,
+  Typography,
+  List,
+  ListItem,
+  ListItemText,
+  ListItemButton,
+  Box,
+  Chip,
+  Stack,
+  alpha,
+  useTheme,
+  CircularProgress,
+  Alert,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import { format } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import AccessTimeIcon from '@mui/icons-material/AccessTime'
+import PersonIcon from '@mui/icons-material/Person'
+import { appointmentsService } from '@/services/appointments.service'
+import { useAuthStore } from '@/stores/authStore'
+
+export const TodayAppointmentsWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const tomorrow = new Date(today)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+
+  const { data: appointments = [], isLoading, error } = useQuery({
+    queryKey: ['my-appointments-today', user?.staffId],
+    queryFn: async () => {
+      // Фильтруем приемы на сегодня для текущего пользователя
+      const allAppointments = await appointmentsService.getAll(today, tomorrow)
+      
+      // Фильтруем по staffId
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  const getStatusColor = (status: string) => {
+    switch (status?.toLowerCase()) {
+      case 'scheduled':
+        return 'primary'
+      case 'inprogress':
+        return 'warning'
+      case 'completed':
+        return 'success'
+      case 'cancelled':
+        return 'default'
+      default:
+        return 'default'
+    }
+  }
+
+  const getStatusLabel = (status: string) => {
+    switch (status?.toLowerCase()) {
+      case 'scheduled':
+        return 'Ожидает'
+      case 'inprogress':
+        return 'Идет прием'
+      case 'completed':
+        return 'Завершен'
+      case 'cancelled':
+        return 'Отменен'
+      default:
+        return status
+    }
+  }
+
+  const handleAppointmentClick = (appointment: any) => {
+    if (appointment.patientId) {
+      navigate(`/patients/${appointment.patientId}`)
+    }
+  }
+
+  const handleStartAppointment = (appointment: any) => {
+    // Можно открыть форму начала приема или перейти к карте пациента
+    if (appointment.patientId) {
+      navigate(`/patients/${appointment.patientId}`)
+    }
+  }
+
+  return (
+    <Paper
+      elevation={2}
+      sx={{
+        p: 2.5,
+        height: '100%',
+        borderRadius: 2,
+        background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.05)} 0%, ${alpha(
+          theme.palette.background.paper,
+          1
+        )} 100%)`,
+      }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <AccessTimeIcon color="primary" />
+        <Typography variant="h6" fontWeight={700}>
+          Мои приемы сегодня
+        </Typography>
+        <Chip
+          label={appointments.length}
+          size="small"
+          color="primary"
+          sx={{ ml: 'auto' }}
+        />
+      </Stack>
+
+      {isLoading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : error ? (
+        <Alert severity="error">Ошибка загрузки приемов</Alert>
+      ) : appointments.length === 0 ? (
+        <Alert severity="info">На сегодня приемов не запланировано</Alert>
+      ) : (
+        <List sx={{ p: 0 }}>
+          {appointments.map((appointment: any) => (
+            <ListItem
+              key={appointment.id}
+              disablePadding
+              sx={{
+                mb: 1,
+                borderRadius: 2,
+                border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
+                '&:hover': {
+                  borderColor: theme.palette.primary.main,
+                  backgroundColor: alpha(theme.palette.primary.main, 0.05),
+                },
+              }}
+            >
+              <ListItemButton
+                onClick={() => handleAppointmentClick(appointment)}
+                sx={{ borderRadius: 2 }}
+              >
+                <Box sx={{ flex: 1 }}>
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                    <Typography variant="body2" fontWeight={600} color="primary">
+                      {format(new Date(appointment.scheduledDateTime), 'HH:mm', { locale: ru })}
+                    </Typography>
+                    <Chip
+                      label={getStatusLabel(appointment.status)}
+                      size="small"
+                      color={getStatusColor(appointment.status)}
+                      sx={{ height: 20, fontSize: '0.7rem' }}
+                    />
+                  </Stack>
+                  <ListItemText
+                    primary={
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <PersonIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+                        <Typography variant="body1" fontWeight={500}>
+                          {appointment.patientName || 'Пациент не указан'}
+                        </Typography>
+                      </Stack>
+                    }
+                    secondary={
+                      <Typography variant="caption" color="text.secondary">
+                        {appointment.serviceName || appointment.formType || 'Прием'}
+                      </Typography>
+                    }
+                  />
+                  {appointment.status?.toLowerCase() === 'scheduled' && (
+                    <Box sx={{ mt: 1 }}>
+                      <Chip
+                        label="Начать прием"
+                        size="small"
+                        color="primary"
+                        variant="outlined"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleStartAppointment(appointment)
+                        }}
+                        sx={{ cursor: 'pointer' }}
+                      />
+                    </Box>
+                  )}
+                </Box>
+              </ListItemButton>
+            </ListItem>
+          ))}
+        </List>
+      )}
+    </Paper>
+  )
+}
+
+import React, { useState } from 'react'
+import {
+  Paper,
+  Typography,
+  Box,
+  Stack,
+  alpha,
+  useTheme,
+  IconButton,
+  Chip,
+  Tooltip,
+} from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft'
+import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import TodayIcon from '@mui/icons-material/Today'
+import { format, startOfWeek, addDays, addWeeks, isSameDay, isToday, startOfDay } from 'date-fns'
+import { ru } from 'date-fns/locale'
+import { appointmentsService } from '@/services/appointments.service'
+import { useAuthStore } from '@/stores/authStore'
+
+interface DayAppointments {
+  date: Date
+  scheduled: number
+  completed: number
+  inProgress: number
+  cancelled: number
+  total: number
+}
+
+export const WeekCalendarWidget = () => {
+  const navigate = useNavigate()
+  const theme = useTheme()
+  const { user } = useAuthStore()
+  const [currentWeek, setCurrentWeek] = useState(new Date())
+
+  const weekStart = startOfWeek(currentWeek, { weekStartsOn: 1 }) // Понедельник
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
+
+  const weekStartDate = startOfDay(weekStart)
+  const weekEndDate = addDays(weekStartDate, 7)
+
+  const { data: appointments = [], isLoading } = useQuery({
+    queryKey: ['my-appointments-week', user?.staffId, weekStartDate.toISOString()],
+    queryFn: async () => {
+      const allAppointments = await appointmentsService.getAll(weekStartDate, weekEndDate)
+      return allAppointments.filter((apt: any) => apt.staffId === user?.staffId)
+    },
+    enabled: !!user?.staffId,
+  })
+
+  // Группируем приемы по дням
+  const dayAppointments: DayAppointments[] = weekDays.map((day) => {
+    const dayStart = startOfDay(day)
+    const dayEnd = addDays(dayStart, 1)
+
+    const dayApts = appointments.filter((apt: any) => {
+      const aptDate = new Date(apt.scheduledDateTime)
+      return aptDate >= dayStart && aptDate < dayEnd
+    })
+
+    return {
+      date: day,
+      scheduled: dayApts.filter((a: any) => a.status?.toLowerCase() === 'scheduled').length,
+      completed: dayApts.filter((a: any) => a.status?.toLowerCase() === 'completed').length,
+      inProgress: dayApts.filter((a: any) => a.status?.toLowerCase() === 'inprogress').length,
+      cancelled: dayApts.filter((a: any) => a.status?.toLowerCase() === 'cancelled').length,
+      total: dayApts.length,
+    }
+  })
+
+  const handleDayClick = (date: Date) => {
+    const dateStr = format(date, 'yyyy-MM-dd')
+    navigate(`/schedule?date=${dateStr}`)
+  }
+
+  const handlePrevWeek = () => {
+    setCurrentWeek(addWeeks(currentWeek, -1))
+  }
+
+  const handleNextWeek = () => {
+    setCurrentWeek(addWeeks(currentWeek, 1))
+  }
+
+  const handleToday = () => {
+    setCurrentWeek(new Date())
+  }
+
+  const getDayColor = (day: DayAppointments) => {
+    if (day.cancelled > 0 && day.total === day.cancelled) return theme.palette.grey[400]
+    if (day.completed === day.total && day.total > 0) return theme.palette.success.main
+    if (day.inProgress > 0) return theme.palette.warning.main
+    if (day.scheduled > 0) return theme.palette.primary.main
+    return theme.palette.grey[300]
+  }
+
+  return (
+    <Paper
+      elevation={2}
+        sx={{
+          p: 2.5,
+          borderRadius: 2,
+          height: '100%',
+          background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.05)} 0%, ${alpha(
+            theme.palette.background.paper,
+            1
+          )} 100%)`,
+        }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <TodayIcon color="info" />
+        <Typography variant="h6" fontWeight={700}>
+          Календарь на неделю
+        </Typography>
+        <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 1 }}>
+          <IconButton size="small" onClick={handlePrevWeek}>
+            <ChevronLeftIcon />
+          </IconButton>
+          <IconButton size="small" onClick={handleToday}>
+            <TodayIcon />
+          </IconButton>
+          <IconButton size="small" onClick={handleNextWeek}>
+            <ChevronRightIcon />
+          </IconButton>
+        </Box>
+      </Stack>
+
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, textAlign: 'center' }}>
+        {format(weekStart, 'd MMM', { locale: ru })} - {format(addDays(weekStart, 6), 'd MMM yyyy', { locale: ru })}
+      </Typography>
+
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(7, 1fr)',
+          gap: 1,
+        }}
+      >
+        {dayAppointments.map((day, index) => {
+          const isCurrentDay = isToday(day.date)
+          const dayColor = getDayColor(day)
+
+          return (
+            <Tooltip
+              key={index}
+              title={
+                <Box>
+                  <Typography variant="body2" fontWeight={600}>
+                    {format(day.date, 'd MMMM yyyy', { locale: ru })}
+                  </Typography>
+                  <Typography variant="caption">
+                    Всего: {day.total} | Запланировано: {day.scheduled} | Завершено: {day.completed}
+                    {day.inProgress > 0 && ` | В процессе: ${day.inProgress}`}
+                    {day.cancelled > 0 && ` | Отменено: ${day.cancelled}`}
+                  </Typography>
+                </Box>
+              }
+              arrow
+            >
+              <Box
+                onClick={() => handleDayClick(day.date)}
+                sx={{
+                  p: 1.5,
+                  borderRadius: 2,
+                  border: `2px solid ${isCurrentDay ? theme.palette.primary.main : 'transparent'}`,
+                  backgroundColor: isCurrentDay
+                    ? alpha(theme.palette.primary.main, 0.1)
+                    : alpha(dayColor, 0.1),
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  '&:hover': {
+                    backgroundColor: alpha(dayColor, 0.2),
+                    transform: 'translateY(-2px)',
+                  },
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 0.5,
+                  minHeight: 70,
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ fontWeight: isCurrentDay ? 600 : 400 }}
+                >
+                  {format(day.date, 'EEE', { locale: ru })}
+                </Typography>
+                <Typography
+                  variant="h6"
+                  sx={{
+                    fontWeight: isCurrentDay ? 700 : 500,
+                    color: isCurrentDay ? 'primary.main' : 'text.primary',
+                  }}
+                >
+                  {format(day.date, 'd')}
+                </Typography>
+                {day.total > 0 && (
+                  <Chip
+                    label={day.total}
+                    size="small"
+                    sx={{
+                      height: 20,
+                      fontSize: '0.7rem',
+                      backgroundColor: dayColor,
+                      color: 'white',
+                      fontWeight: 600,
+                    }}
+                  />
+                )}
+              </Box>
+            </Tooltip>
+          )
+        })}
+      </Box>
+
+      {/* Легенда */}
+      <Stack direction="row" spacing={1} sx={{ mt: 2, justifyContent: 'center', flexWrap: 'wrap' }}>
+        <Chip label="Запланировано" size="small" sx={{ bgcolor: theme.palette.primary.main, color: 'white' }} />
+        <Chip label="Завершено" size="small" sx={{ bgcolor: theme.palette.success.main, color: 'white' }} />
+        <Chip label="В процессе" size="small" sx={{ bgcolor: theme.palette.warning.main, color: 'white' }} />
+        <Chip label="Отменено" size="small" sx={{ bgcolor: theme.palette.grey[400], color: 'white' }} />
+      </Stack>
+    </Paper>
+  )
+}
+

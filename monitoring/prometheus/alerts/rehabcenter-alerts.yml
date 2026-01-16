@@ -1,0 +1,216 @@
+groups:
+  - name: rehabcenter_alerts
+    interval: 30s
+    rules:
+      # API Health Alerts
+      - alert: APIDown
+        expr: up{job="rehabcenter-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: backend
+        annotations:
+          summary: "RehabCenter API is down"
+          description: "API instance {{ $labels.instance }} has been down for more than 1 minute."
+
+      - alert: APIHighErrorRate
+        expr: rate(http_requests_total{job="rehabcenter-api",status=~"5.."}[5m]) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          component: backend
+        annotations:
+          summary: "High error rate on API"
+          description: "API is experiencing {{ $value | humanizePercentage }} error rate (5xx responses)."
+
+      - alert: APIHighLatency
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="rehabcenter-api"}[5m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+          component: backend
+        annotations:
+          summary: "High API latency"
+          description: "95th percentile latency is {{ $value }}s (threshold: 2s)."
+
+      # Database Alerts
+      - alert: DatabaseDown
+        expr: up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: database
+        annotations:
+          summary: "PostgreSQL database is down"
+          description: "Database instance {{ $labels.instance }} has been down for more than 1 minute."
+
+      - alert: DatabaseHighConnections
+        expr: pg_stat_database_numbackends{job="postgres"} / pg_settings_max_connections{job="postgres"} > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: "High database connection usage"
+          description: "Database is using {{ $value | humanizePercentage }} of max connections."
+
+      - alert: DatabaseSlowQueries
+        expr: rate(pg_stat_database_tup_returned{job="postgres"}[5m]) / rate(pg_stat_database_tup_fetched{job="postgres"}[5m]) < 0.1
+        for: 10m
+        labels:
+          severity: warning
+          component: database
+        annotations:
+          summary: "Slow database queries detected"
+          description: "Query efficiency is low ({{ $value | humanizePercentage }})."
+
+      # Redis Alerts
+      - alert: RedisDown
+        expr: up{job="redis"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          component: cache
+        annotations:
+          summary: "Redis cache is down"
+          description: "Redis instance {{ $labels.instance }} has been down for more than 2 minutes."
+
+      - alert: RedisHighMemoryUsage
+        expr: redis_memory_used_bytes{job="redis"} / redis_memory_max_bytes{job="redis"} > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          component: cache
+        annotations:
+          summary: "High Redis memory usage"
+          description: "Redis is using {{ $value | humanizePercentage }} of max memory."
+
+      # RabbitMQ Alerts
+      - alert: RabbitMQDown
+        expr: up{job="rabbitmq"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          component: message-broker
+        annotations:
+          summary: "RabbitMQ is down"
+          description: "RabbitMQ instance {{ $labels.instance }} has been down for more than 2 minutes."
+
+      - alert: RabbitMQHighQueueSize
+        expr: rabbitmq_queue_messages{job="rabbitmq"} > 1000
+        for: 10m
+        labels:
+          severity: warning
+          component: message-broker
+        annotations:
+          summary: "High RabbitMQ queue size"
+          description: "Queue {{ $labels.queue }} has {{ $value }} messages (threshold: 1000)."
+
+      - alert: RabbitMQNoConsumers
+        expr: rabbitmq_queue_consumers{job="rabbitmq"} == 0 and rabbitmq_queue_messages{job="rabbitmq"} > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: message-broker
+        annotations:
+          summary: "RabbitMQ queue has no consumers"
+          description: "Queue {{ $labels.queue }} has messages but no consumers."
+
+      # Resource Alerts
+      - alert: HighCPUUsage
+        expr: rate(process_cpu_seconds_total{job="rehabcenter-api"}[5m]) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+          component: backend
+        annotations:
+          summary: "High CPU usage"
+          description: "API instance {{ $labels.instance }} is using {{ $value | humanizePercentage }} CPU."
+
+      - alert: HighMemoryUsage
+        expr: process_resident_memory_bytes{job="rehabcenter-api"} / (2 * 1024 * 1024 * 1024) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          component: backend
+        annotations:
+          summary: "High memory usage"
+          description: "API instance {{ $labels.instance }} is using {{ $value | humanizePercentage }} of allocated memory (2GB)."
+
+      # Health Check Alerts
+      - alert: HealthCheckFailing
+        expr: probe_success{job="rehabcenter-health"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: backend
+        annotations:
+          summary: "Health check failing"
+          description: "Health check for {{ $labels.instance }} has been failing for 2 minutes."
+
+      # Disk Space Alerts (requires node_exporter)
+      # - alert: LowDiskSpace
+      #   expr: (node_filesystem_avail_bytes{job="node"} / node_filesystem_size_bytes{job="node"}) < 0.1
+      #   for: 5m
+      #   labels:
+      #     severity: warning
+      #     component: infrastructure
+      #   annotations:
+      #     summary: "Low disk space"
+      #     description: "Disk {{ $labels.device }} on {{ $labels.instance }} has less than 10% free space."
+
+      # Business Metrics Alerts
+      - alert: HighBedOccupancy
+        expr: rehab_bed_occupancy_percentage >= 95
+        for: 5m
+        labels:
+          severity: warning
+          component: business
+          metric: bed_occupancy
+        annotations:
+          summary: "Высокая занятость коек (>= 95%)"
+          description: "Занятость коек достигла {{ $value }}%. Рекомендуется принять меры для освобождения коек или увеличения вместимости."
+
+      - alert: CriticalBedOccupancy
+        expr: rehab_bed_occupancy_percentage >= 98
+        for: 2m
+        labels:
+          severity: critical
+          component: business
+          metric: bed_occupancy
+        annotations:
+          summary: "Критическая занятость коек (>= 98%)"
+          description: "Занятость коек достигла критического уровня: {{ $value }}%. Требуются немедленные действия!"
+
+      - alert: HighUnexecutedOrdersRatio
+        expr: rehab_unexecuted_orders_ratio > 15
+        for: 5m
+        labels:
+          severity: warning
+          component: business
+          metric: unexecuted_orders
+        annotations:
+          summary: "Высокий процент невыполненных назначений (> 15%)"
+          description: "Процент невыполненных назначений составляет {{ $value }}%. Рекомендуется проверить нагрузку на персонал и процесс выполнения назначений."
+
+      - alert: CriticalUnexecutedOrdersRatio
+        expr: rehab_unexecuted_orders_ratio > 25
+        for: 2m
+        labels:
+          severity: critical
+          component: business
+          metric: unexecuted_orders
+        annotations:
+          summary: "Критический процент невыполненных назначений (> 25%)"
+          description: "Процент невыполненных назначений достиг критического уровня: {{ $value }}%. Требуется срочное вмешательство!"
+
+      - alert: LowActiveCourses
+        expr: rehab_active_courses_count < 5
+        for: 10m
+        labels:
+          severity: info
+          component: business
+          metric: active_courses
+        annotations:
+          summary: "Низкое количество активных курсов реабилитации"
+          description: "Количество активных курсов реабилитации: {{ $value }}. Возможно, требуется активация новых курсов."

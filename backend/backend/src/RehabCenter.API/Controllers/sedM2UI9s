@@ -1,0 +1,62 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using RehabCenter.Infrastructure.Data;
+using RehabCenter.Core.Entities;
+using RehabCenter.API.Helpers;
+
+namespace RehabCenter.API.Controllers;
+
+[ApiController]
+[Route("api/mobile-brigade-members")]
+[Authorize]
+public class MobileBrigadeMembersController : ControllerBase
+{
+    private readonly RehabCenterDbContext _context;
+
+    public MobileBrigadeMembersController(RehabCenterDbContext context)
+    {
+        _context = context;
+    }
+
+    /// <summary>
+    /// Получить всех участников всех бригад
+    /// </summary>
+    [HttpGet]
+    public async Task<IActionResult> GetAllMembers([FromQuery] Guid? brigadeId)
+    {
+        try
+        {
+            var query = _context.MobileBrigadeMembers
+                .Where(mbm => !mbm.IsDeleted && mbm.IsActive)
+                .Include(mbm => mbm.Staff)
+                .Include(mbm => mbm.MobileBrigade)
+                .AsQueryable();
+
+            if (brigadeId.HasValue)
+                query = query.Where(mbm => mbm.MobileBrigadeId == brigadeId.Value);
+
+            var members = await query
+                .OrderBy(mbm => mbm.MobileBrigade.Name)
+                .ThenBy(mbm => mbm.Role)
+                .Select(mbm => new
+                {
+                    mbm.Id,
+                    mbm.MobileBrigadeId,
+                    BrigadeName = mbm.MobileBrigade.Name,
+                    StaffId = mbm.StaffId,
+                    StaffName = $"{mbm.Staff.LastName} {mbm.Staff.FirstName} {mbm.Staff.MiddleName}".Trim(),
+                    StaffPosition = mbm.Staff.Position,
+                    mbm.Role,
+                    mbm.IsActive,
+                    mbm.StartDate,
+                    mbm.EndDate,
+                    mbm.Notes
+                })
+                .ToListAsync();
+
+            return Ok(members);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, new { message = "Ошибка при полу

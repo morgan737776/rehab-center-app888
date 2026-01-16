@@ -1,0 +1,339 @@
+[
+  {
+    "Status": "OK",
+    "PlanningTime": 2.635,
+    "Query": "Получение пациентов с пагинацией",
+    "FullOutput": [
+      "                                                     QUERY PLAN                                                      ",
+      "---------------------------------------------------------------------------------------------------------------------",
+      " Limit  (cost=12.33..12.38 rows=20 width=734) (actual time=0.312..0.316 rows=15 loops=1)",
+      "   ->  Sort  (cost=12.33..12.46 rows=50 width=734) (actual time=0.310..0.312 rows=15 loops=1)",
+      "         Sort Key: \"CreatedAt\" DESC",
+      "         Sort Method: quicksort  Memory: 38kB",
+      "         ->  Seq Scan on \"Patients\"  (cost=0.00..11.00 rows=50 width=734) (actual time=0.019..0.041 rows=15 loops=1)",
+      "               Filter: (NOT \"IsDeleted\")",
+      " Planning Time: 2.635 ms",
+      " Execution Time: 0.422 ms",
+      "(8 rows)",
+      ""
+    ],
+    "ExecutionTime": 0.422
+  },
+  {
+    "Status": "OK",
+    "PlanningTime": 3.919,
+    "Query": "Поиск пациента по ФИО",
+    "FullOutput": [
+      "                                                 QUERY PLAN                                                  ",
+      "-------------------------------------------------------------------------------------------------------------",
+      " Limit  (cost=0.00..11.25 rows=1 width=734) (actual time=0.091..0.127 rows=1 loops=1)",
+      "   ->  Seq Scan on \"Patients\"  (cost=0.00..11.25 rows=1 width=734) (actual time=0.089..0.125 rows=1 loops=1)",
+      "         Filter: ((NOT \"IsDeleted\") AND (\"LastName\" ~~* '%╨Ш╨▓╨░╨╜╨╛╨▓%'::text))",
+      "         Rows Removed by Filter: 14",
+      " Planning Time: 3.919 ms",
+      " Execution Time: 0.255 ms",
+      "(6 rows)",
+      ""
+    ],
+    "ExecutionTime": 0.255
+  },
+  {
+    "Status": "OK",
+    "PlanningTime": 18.068,
+    "Query": "Получение записей звонков с оператором",
+    "FullOutput": [
+      "                                                                                 QUERY PLAN                                                                                 ",
+      "----------------------------------------------------------------------------------------------------------------------------------------------------------------------------",
+      " Limit  (cost=0.43..30.35 rows=20 width=704) (actual time=0.382..0.587 rows=20 loops=1)",
+      "   ->  Nested Loop Left Join  (cost=0.43..316.13 rows=211 width=704) (actual time=0.275..0.477 rows=20 loops=1)",
+      "         ->  Index Scan Backward using \"IX_CallRecords_CallDateTime\" on \"CallRecords\" cr  (cost=0.27..310.10 rows=211 width=640) (actual time=0.203..0.371 rows=20 loops=1)",
+      "               Filter: (NOT \"IsDeleted\")",
+      "         ->  Memoize  (cost=0.15..0.40 rows=1 width=80) (actual time=0.004..0.004 rows=1 loops=20)",
+      "               Cache Key: cr.\"OperatorId\"",
+      "               Cache Mode: logical",
+      "               Hits: 19  Misses: 1  Evictions: 0  Overflows: 0  Memory Usage: 1kB",
+      "               ->  Index Scan using \"PK_Staff\" on \"Staff\" s  (cost=0.14..0.39 rows=1 width=80) (actual time=0.046..0.047 rows=1 loops=1)",
+      "                     Index Cond: (\"Id\" = cr.\"OperatorId\")",
+      " Planning Time: 18.068 ms",
+      " Execution Time: 8.067 ms",
+      "(12 rows)",
+      ""
+    ],
+    "ExecutionTime": 8.067
+  },
+  {
+    "Status": "OK",
+    "PlanningTime": 34.541,
+    "Query": "Получение расписания комиссий",
+    "FullOutput": [
+      "                                                                                             QUERY PLAN                                                                                              ",
+      "-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------",
+      " Nested Loop Left Join  (cost=0.54..16.65 rows=1 width=214) (actual time=0.035..0.036 rows=0 loops=1)",
+      "   ->  Index Scan using \"IX_CommitteeAppointments_ScheduledDateTime_Floor_CommitteeType\" on \"CommitteeAppointments\" ca  (cost=0.27..8.29 rows=1 width=166) (actual time=0.034..0.035 rows=0 loops=1)",
+      "         Index Cond: (\"ScheduledDateTime\" >= now())",
+      "         Filter: (NOT \"IsDeleted\")",
+      "   ->  Index Scan using \"PK_CallRecords\" on \"CallRecords\" cr  (cost=0.27..8.29 rows=1 width=64) (never executed)",
+      "         Index Cond: (\"Id\" = ca.\"CallRecordId\")",
+      " Planning Time: 34.541 ms",
+      " Execution Time: 0.427 ms",
+      "(8 rows)",
+      ""
+    ],
+    "ExecutionTime": 0.427
+  },
+  {
+    "Status": "OK",
+    "PlanningTime": 10.885,
+    "Query": "Статистика по записям звонков",
+    "FullOutput": [
+      "                                                    QUERY PLAN                                                    ",
+      "------------------------------------------------------------------------------------------------------------------",
+      " HashAggregate  (cost=75.17..75.18 rows=1 width=12) (actual time=0.619..0.621 rows=1 loops=1)",
+      "   Group Key: \"Status\"",
+      "   Batches: 1  Memory Usage: 24kB",
+      "   ->  Seq Scan on \"CallRecords\"  (cost=0.00..74.11 rows=211 width=4) (actual time=0.031..0.522 rows=212 loops=1)",
+      "         Filter: (NOT \"IsDeleted\")",
+      " Planning Time: 10.885 ms",
+      " Execution Time: 0.989 ms",
+      "(7 rows)",
+      ""
+    ],
+    "ExecutionTime": 0.989
+  },
+  {
+    "Status": "OK",
+    "PlanningTime": null,
+    "Query": "Получение доступных кроватей",
+    "FullOutput": [
+      {
+        "Exception": {
+          "SerializedRemoteException": null,
+          "SerializedRemoteInvocationInfo": null,
+          "ErrorRecord": {
+            "Exception": "System.Management.Automation.ParentContainsErrorRecordException: ERROR:  column \"IsAvailable\" does not exist",
+            "TargetObject": null,
+            "CategoryInfo": "NotSpecified: (:) [], ParentContainsErrorRecordException",
+            "FullyQualifiedErrorId": "RuntimeException",
+            "ErrorDetails": null,
+            "InvocationInfo": null,
+            "ScriptStackTrace": null,
+            "PipelineIterationInfo": ""
+          },
+          "WasThrownFromThrowStatement": false,
+          "TargetSite": null,
+          "Message": "ERROR:  column \"IsAvailable\" does not exist",
+          "Data": {},
+          "InnerException": null,
+          "HelpLink": null,
+          "Source": null,
+          "HResult": -2146233087,
+          "StackTrace": null
+        },
+        "TargetObject": "ERROR:  column \"IsAvailable\" does not exist",
+        "CategoryInfo": {
+          "Category": 0,
+          "Activity": "",
+          "Reason": "RemoteException",
+          "TargetName": "ERROR:  column \"IsAvailable\" does not exist",
+          "TargetType": "String"
+        },
+        "FullyQualifiedErrorId": "NativeCommandError",
+        "ErrorDetails": null,
+        "InvocationInfo": {
+          "MyCommand": {
+            "Path": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Extension": ".exe",
+            "Definition": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Source": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Version": "0.0.0.0",
+            "Visibility": 0,
+            "OutputType": "System.String",
+            "Name": "docker-compose.exe",
+            "CommandType": 32,
+            "ModuleName": "",
+            "Module": null,
+            "RemotingCapability": 1,
+            "Parameters": null,
+            "ParameterSets": null
+          },
+          "BoundParameters": {},
+          "UnboundArguments": [],
+          "ScriptLineNumber": 39,
+          "OffsetInLine": 19,
+          "HistoryId": -1,
+          "ScriptName": "D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1",
+          "Line": "        $output = docker-compose exec -T db psql -U postgres -d rehabcenter -c $queryInfo.Query 2>&1\r\n",
+          "Statement": "docker-compose exec -T db psql -U postgres -d rehabcenter -c $queryInfo.Query 2>&1",
+          "PositionMessage": "At D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1:39 char:19\r\n+ …   $output = docker-compose exec -T db psql -U postgres -d rehabcenter …\r\n+               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+          "PSScriptRoot": "D:\\rechab\\rechab 01\\backend\\tests",
+          "PSCommandPath": "D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1",
+          "InvocationName": "docker-compose",
+          "PipelineLength": 0,
+          "PipelinePosition": 0,
+          "ExpectingInput": false,
+          "CommandOrigin": 1,
+          "DisplayScriptPosition": null
+        },
+        "ScriptStackTrace": "at <ScriptBlock>, D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1: line 39\r\nat <ScriptBlock>, D:\\rechab\\rechab 01\\backend\\tests\\run_all_tests.ps1: line 35\r\nat <ScriptBlock>, <No file>: line 1",
+        "PipelineIterationInfo": [
+          0,
+          0
+        ],
+        "PSMessageDetails": null
+      },
+      {
+        "Exception": {
+          "SerializedRemoteException": null,
+          "SerializedRemoteInvocationInfo": null,
+          "ErrorRecord": {
+            "Exception": "System.Management.Automation.ParentContainsErrorRecordException: LINE 1: EXPLAIN ANALYZE SELECT * FROM \"Beds\" WHERE \"IsAvailable\" = t...",
+            "TargetObject": null,
+            "CategoryInfo": "NotSpecified: (:) [], ParentContainsErrorRecordException",
+            "FullyQualifiedErrorId": "RuntimeException",
+            "ErrorDetails": null,
+            "InvocationInfo": null,
+            "ScriptStackTrace": null,
+            "PipelineIterationInfo": ""
+          },
+          "WasThrownFromThrowStatement": false,
+          "TargetSite": null,
+          "Message": "LINE 1: EXPLAIN ANALYZE SELECT * FROM \"Beds\" WHERE \"IsAvailable\" = t...",
+          "Data": {},
+          "InnerException": null,
+          "HelpLink": null,
+          "Source": null,
+          "HResult": -2146233087,
+          "StackTrace": null
+        },
+        "TargetObject": null,
+        "CategoryInfo": {
+          "Category": 0,
+          "Activity": "",
+          "Reason": "RemoteException",
+          "TargetName": "",
+          "TargetType": ""
+        },
+        "FullyQualifiedErrorId": "NativeCommandErrorMessage",
+        "ErrorDetails": null,
+        "InvocationInfo": {
+          "MyCommand": {
+            "Path": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Extension": ".exe",
+            "Definition": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Source": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Version": "0.0.0.0",
+            "Visibility": 0,
+            "OutputType": "System.String",
+            "Name": "docker-compose.exe",
+            "CommandType": 32,
+            "ModuleName": "",
+            "Module": null,
+            "RemotingCapability": 1,
+            "Parameters": null,
+            "ParameterSets": null
+          },
+          "BoundParameters": {},
+          "UnboundArguments": [],
+          "ScriptLineNumber": 39,
+          "OffsetInLine": 19,
+          "HistoryId": -1,
+          "ScriptName": "D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1",
+          "Line": "        $output = docker-compose exec -T db psql -U postgres -d rehabcenter -c $queryInfo.Query 2>&1\r\n",
+          "Statement": "docker-compose exec -T db psql -U postgres -d rehabcenter -c $queryInfo.Query 2>&1",
+          "PositionMessage": "At D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1:39 char:19\r\n+ …   $output = docker-compose exec -T db psql -U postgres -d rehabcenter …\r\n+               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+          "PSScriptRoot": "D:\\rechab\\rechab 01\\backend\\tests",
+          "PSCommandPath": "D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1",
+          "InvocationName": "docker-compose",
+          "PipelineLength": 0,
+          "PipelinePosition": 0,
+          "ExpectingInput": false,
+          "CommandOrigin": 1,
+          "DisplayScriptPosition": null
+        },
+        "ScriptStackTrace": "at <ScriptBlock>, D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1: line 39\r\nat <ScriptBlock>, D:\\rechab\\rechab 01\\backend\\tests\\run_all_tests.ps1: line 35\r\nat <ScriptBlock>, <No file>: line 1",
+        "PipelineIterationInfo": [
+          0,
+          0
+        ],
+        "PSMessageDetails": null
+      },
+      {
+        "Exception": {
+          "SerializedRemoteException": null,
+          "SerializedRemoteInvocationInfo": null,
+          "ErrorRecord": {
+            "Exception": "System.Management.Automation.ParentContainsErrorRecordException:                                                    ^",
+            "TargetObject": null,
+            "CategoryInfo": "NotSpecified: (:) [], ParentContainsErrorRecordException",
+            "FullyQualifiedErrorId": "RuntimeException",
+            "ErrorDetails": null,
+            "InvocationInfo": null,
+            "ScriptStackTrace": null,
+            "PipelineIterationInfo": ""
+          },
+          "WasThrownFromThrowStatement": false,
+          "TargetSite": null,
+          "Message": "                                                   ^",
+          "Data": {},
+          "InnerException": null,
+          "HelpLink": null,
+          "Source": null,
+          "HResult": -2146233087,
+          "StackTrace": null
+        },
+        "TargetObject": null,
+        "CategoryInfo": {
+          "Category": 0,
+          "Activity": "",
+          "Reason": "RemoteException",
+          "TargetName": "",
+          "TargetType": ""
+        },
+        "FullyQualifiedErrorId": "NativeCommandErrorMessage",
+        "ErrorDetails": null,
+        "InvocationInfo": {
+          "MyCommand": {
+            "Path": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Extension": ".exe",
+            "Definition": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Source": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker-compose.exe",
+            "Version": "0.0.0.0",
+            "Visibility": 0,
+            "OutputType": "System.String",
+            "Name": "docker-compose.exe",
+            "CommandType": 32,
+            "ModuleName": "",
+            "Module": null,
+            "RemotingCapability": 1,
+            "Parameters": null,
+            "ParameterSets": null
+          },
+          "BoundParameters": {},
+          "UnboundArguments": [],
+          "ScriptLineNumber": 39,
+          "OffsetInLine": 19,
+          "HistoryId": -1,
+          "ScriptName": "D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1",
+          "Line": "        $output = docker-compose exec -T db psql -U postgres -d rehabcenter -c $queryInfo.Query 2>&1\r\n",
+          "Statement": "docker-compose exec -T db psql -U postgres -d rehabcenter -c $queryInfo.Query 2>&1",
+          "PositionMessage": "At D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1:39 char:19\r\n+ …   $output = docker-compose exec -T db psql -U postgres -d rehabcenter …\r\n+               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+          "PSScriptRoot": "D:\\rechab\\rechab 01\\backend\\tests",
+          "PSCommandPath": "D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1",
+          "InvocationName": "docker-compose",
+          "PipelineLength": 0,
+          "PipelinePosition": 0,
+          "ExpectingInput": false,
+          "CommandOrigin": 1,
+          "DisplayScriptPosition": null
+        },
+        "ScriptStackTrace": "at <ScriptBlock>, D:\\rechab\\rechab 01\\backend\\tests\\check_db_performance.ps1: line 39\r\nat <ScriptBlock>, D:\\rechab\\rechab 01\\backend\\tests\\run_all_tests.ps1: line 35\r\nat <ScriptBlock>, <No file>: line 1",
+        "PipelineIterationInfo": [
+          0,
+          0
+        ],
+        "PSMessageDetails": null
+      }
+    ],
+    "ExecutionTime": null
+  }
+]

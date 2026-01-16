@@ -1,0 +1,71 @@
+-- ============================================
+-- ИМПОРТ МКБ-10 ИЗ CSV ФАЙЛА (Python скрипт для парсинга)
+-- ============================================
+-- Этот SQL скрипт должен быть использован в связке с Python скриптом
+-- который парсит CSV и генерирует INSERT команды
+
+-- Вариант 1: Использование COPY (требует доступа к файлу в контейнере)
+-- 
+-- Шаг 1: Скопируйте CSV в контейнер:
+-- docker cp mkb10.csv rehabcenter-db-1:/tmp/mkb10.csv
+--
+-- Шаг 2: Выполните COPY:
+-- docker exec -i rehabcenter-db-1 psql -U postgres -d rehabcenter <<EOF
+-- CREATE TEMP TABLE temp_icd10_csv (
+--     code VARCHAR(20),
+--     description TEXT,
+--     parent_code VARCHAR(20)
+-- );
+--
+-- COPY temp_icd10_csv(code, description, parent_code) 
+-- FROM '/tmp/mkb10.csv' 
+-- WITH (FORMAT csv, DELIMITER ';', HEADER false, ENCODING 'UTF8');
+--
+-- -- Пропускаем первые 4 строки (заголовки) - удаляем их
+-- DELETE FROM temp_icd10_csv WHERE code LIKE '%Международная%' OR code LIKE '%Сайт:%' OR code LIKE '%Код диагноза%';
+--
+-- -- Удаляем строки с пустыми кодами
+-- DELETE FROM temp_icd10_csv WHERE code IS NULL OR TRIM(code) = '';
+--
+-- -- Вставляем в основную таблицу
+-- INSERT INTO "ICD10Codes" ("Id", "Code", "Description", "CreatedAt", "IsDeleted")
+-- SELECT 
+--     gen_random_uuid(),
+--     TRIM(code),
+--     TRIM(description),
+--     NOW(),
+--     false
+-- FROM temp_icd10_csv
+-- WHERE 
+--     TRIM(code) IS NOT NULL 
+--     AND TRIM(code) != ''
+--     AND TRIM(description) IS NOT NULL
+--     AND TRIM(description) != ''
+--     AND LENGTH(TRIM(code)) <= 20
+--     AND NOT EXISTS (
+--         SELECT 1 FROM "ICD10Codes" 
+--         WHERE "Code" = TRIM(temp_icd10_csv.code) 
+--         AND "IsDeleted" = false
+--     )
+-- ON CONFLICT DO NOTHING;
+--
+-- -- Обновляем существующие
+-- UPDATE "ICD10Codes" AS icd
+-- SET 
+--     "Description" = TRIM(imp.description),
+--     "UpdatedAt" = NOW(),
+--     "IsDeleted" = false,
+--     "DeletedAt" = NULL
+-- FROM temp_icd10_csv AS imp
+-- WHERE 
+--     icd."Code" = TRIM(imp.code)
+--     AND icd."Description" != TRIM(imp.description)
+--     AND TRIM(imp.code) IS NOT NULL
+--     AND TRIM(imp.description) IS NOT NULL;
+--
+-- SELECT COUNT(*) AS imported FROM temp_icd10_csv;
+-- EOF
+
+-- Вариант 2: Использование Python скрипта для генерации SQL
+-- См. ImportICD10CSV.py
+
